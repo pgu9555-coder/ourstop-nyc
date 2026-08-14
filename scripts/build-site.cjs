@@ -22,6 +22,7 @@ const securityHeaders = {
   'x-frame-options': 'DENY',
   'referrer-policy': 'strict-origin-when-cross-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=(self)',
+  'content-security-policy': "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; connect-src 'self' https://geosearch.planninglabs.nyc https://overpass-api.de; img-src 'self' data: https://unpkg.com https://*.tile.openstreetmap.org; font-src 'self' data:",
 };
 
 export default {

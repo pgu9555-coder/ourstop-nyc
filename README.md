@@ -42,4 +42,4 @@ Run `node scripts/test-nyc.cjs`. The check covers branding, storage namespacing/
 
 ## Hosted preview build
 
-Run `node scripts/build-site.cjs` to create the self-contained Cloudflare Worker bundle under `dist/`. The generated directory and `site.tar.gz` package are intentionally excluded from Git.
+Run `node scripts/package-site.cjs` from a clean commit to build the self-contained Cloudflare Worker, add its source commit to the archive, invoke the official Sites packaging helper, and verify the resulting `site.tar.gz`. The generated directory and archive are intentionally excluded from Git.
