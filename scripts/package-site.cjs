@@ -16,7 +16,8 @@ const bash = bashCandidates.find((candidate) => fs.existsSync(candidate));
 if (!bash) throw new Error('Git Bash was not found. Set MIDLANE_BASH to bash.exe.');
 
 function git(args) {
-  const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+  const safeRoot = root.replace(/\\/g, '/');
+  const result = spawnSync('git', ['-c', `safe.directory=${safeRoot}`, ...args], { cwd: root, encoding: 'utf8' });
   if (result.status !== 0) throw new Error((result.stderr || result.stdout).trim());
   return result.stdout.trim();
 }
