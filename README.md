@@ -39,3 +39,7 @@ Use a production backend and authenticated sharing; contract production-grade ma
 ## Checks
 
 Run `node scripts/test-nyc.cjs`. The check covers branding, storage namespacing/migration, core settlement math, adapter behavior, required UI markers, and JavaScript syntax.
+
+## Hosted preview build
+
+Run `node scripts/build-site.cjs` to create the self-contained Cloudflare Worker bundle under `dist/`. The generated directory and `site.tar.gz` package are intentionally excluded from Git.
