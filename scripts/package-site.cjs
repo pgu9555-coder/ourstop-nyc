@@ -1,19 +1,26 @@
 /* Build and package the exact clean Git commit for OpenAI Sites. */
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
 const root = path.resolve(__dirname, '..');
 const archive = path.join(root, 'site.tar.gz');
-const helper = 'C:\\Users\\BitAltas\\.codex\\plugins\\cache\\openai-bundled\\sites\\0.1.34\\scripts\\package-site.sh';
+const sitesRoot = path.join(os.homedir(), '.codex', 'plugins', 'cache', 'openai-bundled', 'sites');
+const helperCandidates = fs.existsSync(sitesRoot)
+  ? fs.readdirSync(sitesRoot).sort().reverse().map((version) => path.join(sitesRoot, version, 'scripts', 'package-site.sh'))
+  : [];
+const helper = helperCandidates.find((candidate) => fs.existsSync(candidate));
+if (!helper) throw new Error('The OpenAI Sites packaging helper was not found.');
 const bashCandidates = [
+  process.env.PINTU_BASH,
   process.env.MIDLANE_BASH,
   'D:\\Git\\bin\\bash.exe',
   'C:\\Program Files\\Git\\bin\\bash.exe',
 ].filter(Boolean);
 const bash = bashCandidates.find((candidate) => fs.existsSync(candidate));
-if (!bash) throw new Error('Git Bash was not found. Set MIDLANE_BASH to bash.exe.');
+if (!bash) throw new Error('Git Bash was not found. Set PINTU_BASH to bash.exe.');
 
 function git(args) {
   const safeRoot = root.replace(/\\/g, '/');

@@ -1,44 +1,72 @@
-# Midlane NYC
+# Pintu NYC
 
-**Find the middle. Split the rest.**
+**Find a fair way to meet.**
 
-Midlane NYC is a small, English-language planning preview for New York City. It includes a midpoint finder, a decision spinner, and a USD group ledger. It is intentionally a browser-local prototype: it does not create rooms, identify users, or synchronize data between devices.
+Pintu NYC is a browser-local MVP for choosing a meetup point by real NYC subway burden, not a geographic midpoint. Add two or more starting points and Pintu ranks reachable subway station complexes by the slowest person's estimated trip, total travel time, or transfers.
+
+The route estimate is derived from a bundled snapshot of MTA New York City Transit static GTFS schedules and station data. It includes scheduled in-vehicle time, estimated waits, transfers, and a walking estimate to the nearest station. It is not real-time service status, turn-by-turn navigation, or a guarantee that a route is operating.
 
 ## Run locally
 
-Serve this directory over HTTP. Browser location requires either a secure context or `localhost`.
+Serve this directory over HTTP. Browser location requires a secure context or `localhost`.
 
 ```powershell
-cd C:\Users\BitAltas\Documents\Codex\2026-07-15\si-ka\pintu-nyc
+cd C:\Users\BitAltas\Documents\ChatGPT\自己\pintu-nyc
 node scripts/serve.cjs
 ```
 
 Open `http://localhost:8080`.
 
-## What works in this preview
+## What works in this MVP
 
-- Midpoint search for NYC addresses, using NYC Planning Labs GeoSearch.
-- Optional browser location only after the user presses the location button.
-- A local decision spinner with no prefilled names.
-- A local USD ledger with exact-cent settlement, expense editing, and clearing.
-- Browser persistence under `midlane_nyc_*` keys. Existing `pintu_nyc_*` data is read once for a gentle local migration; every new save uses the Midlane keys.
+- NYC address search through NYC Planning Labs GeoSearch.
+- Transit-aware meetup candidates using the bundled MTA schedule graph.
+- Three ranking modes: fairest (minimize the longest trip), fastest overall, and fewest transfers.
+- Candidate details for each person's estimated minutes, transfers, walk time, and schedule caveats.
+- Clickable alternatives, external transit directions, a privacy-safe share summary, and purpose-filtered nearby places.
+- Leaflet/OpenStreetMap map preview with participant origins and the selected station.
+- A local decision spinner and USD group ledger as secondary tools. The ledger supports exact-cent settlement and expense editing/deletion.
+- Browser persistence for the secondary tools. Current saves use `pintu_nyc_*`; legacy `midlane_nyc_*` data remains readable.
 
-## Data and third-party services
+For the product requirements and engineering rationale, see [the product specification](docs/product-spec.md) and [architecture notes](docs/architecture.md).
 
-Midlane stores the spinner and ledger only in the current browser's local storage. Typed starting points are sent to NYC Planning Labs GeoSearch for address lookup. Map tiles are provided by OpenStreetMap, and nearby-place queries are sent to the public Overpass API. Location is requested only after the location control is pressed. Do not enter sensitive information in this preview.
+## Transit data updates
+
+The checked-in `data/nyc-subway-graph.json` is generated from official MTA static GTFS and MTA Subway Stations data. To refresh it, use Python 3 with network access:
+
+```powershell
+python scripts/build-transit.py --refresh
+node scripts/test-transit.cjs
+```
+
+The generator records the feed version, date range, source URL, and generation date in the JSON metadata. The graph is a schedule estimate; it does not include live MTA alerts. Review the generated diff and rerun all checks before shipping an update. The raw ZIP/CSV inputs belong under ignored `data-source/`; only the generated compact graph is committed.
+
+Sources:
+
+- [MTA Open Data](https://www.mta.info/open-data)
+- [MTA Subway Stations](https://data.ny.gov/Transportation/MTA-Subway-Stations/39hk-dx4f)
+- [MTA GTFS static feed](https://data.ny.gov/Transportation/MTA-General-Transit-Feed-Specification-GTFS-Static/fgm6-ccue)
+- [NYC Planning Labs GeoSearch](https://geosearch.planninglabs.nyc/)
+- [OpenStreetMap](https://www.openstreetmap.org/)
+- [Overpass API](https://overpass-api.de/)
+
+Typed addresses are sent to GeoSearch for lookup. Map tiles come from OpenStreetMap, and nearby-place queries are sent to Overpass. Location is requested only after the location control is pressed. Do not enter sensitive information in this preview.
 
 ## Not included
 
-- Shared rooms, invitations, accounts, authentication, or cross-device synchronization.
-- Production map-provider guarantees, quotas, monitoring, terms, or a privacy-policy workflow.
-
-## Before a production launch
-
-Use a production backend and authenticated sharing; contract production-grade mapping/search providers; complete privacy, retention/deletion, accessibility, security, and monitoring reviews; and verify all third-party attribution and terms.
+Shared rooms, invitations, accounts, authentication, cross-device synchronization, live transit alerts, complete step-free path validation, buses, PATH, ferries, production map-provider guarantees, quotas, monitoring, or a complete privacy-policy workflow.
 
 ## Checks
 
-Run `node scripts/test-nyc.cjs`. The check covers branding, storage namespacing/migration, core settlement math, adapter behavior, required UI markers, and JavaScript syntax.
+Run the full local check suite:
+
+```powershell
+node scripts/test-fairness.cjs
+node scripts/test-transit.cjs
+node scripts/test-nyc.cjs
+```
+
+The checks cover ranking behavior, the MTA graph, settlement math, spinner/ledger regression guards, map adapter compatibility, and the packaged worker's GET/HEAD/404/405 behavior and CSP.
 
 ## Hosted preview build
 

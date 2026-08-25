@@ -1,4 +1,4 @@
-/* Build the static Midlane preview as a self-contained Cloudflare Worker. */
+/* Build the static Pintu NYC preview as a self-contained Cloudflare Worker. */
 const fs = require('fs');
 const path = require('path');
 
@@ -13,6 +13,12 @@ const files = {
   '/index.html': { body: read('index.html'), type: 'text/html; charset=utf-8', cache: 'no-cache' },
   '/nyc-core.js': { body: read('nyc-core.js'), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' },
   '/nyc-map-adapter.js': { body: read('nyc-map-adapter.js'), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' },
+  '/nyc-fairness.js': { body: read('nyc-fairness.js'), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' },
+  '/nyc-transit.js': { body: read('nyc-transit.js'), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' },
+  '/pintu-app.js': { body: read('pintu-app.js'), type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' },
+  '/data/nyc-subway-graph.json': { body: read('data/nyc-subway-graph.json'), type: 'application/json; charset=utf-8', cache: 'public, max-age=3600' },
+  '/manifest.webmanifest': { body: read('manifest.webmanifest'), type: 'application/manifest+json; charset=utf-8', cache: 'public, max-age=3600' },
+  '/assets/pintu-mark.svg': { body: read('assets/pintu-mark.svg'), type: 'image/svg+xml; charset=utf-8', cache: 'public, max-age=86400' },
 };
 
 const worker = `const FILES = ${JSON.stringify(files)};
@@ -58,4 +64,4 @@ fs.mkdirSync(serverDir, { recursive: true });
 fs.mkdirSync(hostingDir, { recursive: true });
 fs.writeFileSync(path.join(serverDir, 'index.js'), worker, 'utf8');
 fs.copyFileSync(path.join(root, '.openai', 'hosting.json'), path.join(hostingDir, 'hosting.json'));
-console.log('Built Midlane NYC Sites bundle in dist/.');
+console.log('Built Pintu NYC Sites bundle in dist/.');

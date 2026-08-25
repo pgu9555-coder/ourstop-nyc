@@ -38,5 +38,5 @@ const server = http.createServer((request, response) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  process.stdout.write(`Midlane NYC is available at http://127.0.0.1:${port}\n`);
+  process.stdout.write(`Pintu NYC is available at http://127.0.0.1:${port}\n`);
 });
