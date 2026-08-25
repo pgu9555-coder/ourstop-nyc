@@ -1,0 +1,16 @@
+{
+  "name": "pintu-nyc",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Transit-fair NYC meetup planner and local group tools.",
+  "scripts": {
+    "serve": "node scripts/serve.cjs",
+    "test": "node scripts/test-fairness.cjs && node scripts/test-transit.cjs && node scripts/test-nyc.cjs && node scripts/test-browser.cjs",
+    "test:browser": "node scripts/test-browser.cjs",
+    "build": "node scripts/build-site.cjs",
+    "package": "node scripts/package-site.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

@@ -19,7 +19,7 @@ The application is intentionally static. It can run from a local HTTP server or 
 ## Modules
 
 - `index.html` owns the semantic page structure and responsive visual system.
-- `pintu-app.js` coordinates planner state, address resolution, result rendering, local tools, and browser storage.
+- `pintu-app.js` coordinates planner state, address resolution, and result rendering; `pintu-tools.js` owns the spinner, expense ledger, saved-trip view, and their browser storage/migration.
 - `nyc-transit.js` loads the graph, searches stations, estimates origin walking, and runs route-aware Dijkstra searches.
 - `nyc-fairness.js` scores the complete member/candidate matrix and applies stable ranking modes.
 - `nyc-map-adapter.js` isolates NYC GeoSearch, Leaflet/OSM rendering, Overpass venue lookup, and external directions links.
@@ -31,7 +31,7 @@ The application is intentionally static. It can run from a local HTTP server or 
 
 The generator collapses directional GTFS platform stops into MTA station complexes, streams trips and stop times, and records a directed edge for each adjacent station pair and route. Each edge uses the weighted median scheduled duration observed in the feed. The checked-in graph currently contains 445 station complexes and 2,082 directed route edges.
 
-At runtime, an origin address is associated with up to three nearby stations within the user's estimated walk limit. Dijkstra state is `(station, active route)`, so boarding, remaining on a train, and changing routes have different costs. A common candidate is valid only when every participant can reach it.
+At runtime, an origin address is associated with up to three nearby stations within the user's estimated walk limit. Dijkstra state is `(station, active route)`, so boarding, remaining on a train, and changing routes have different costs. Each state keeps a compact Pareto frontier across minutes and transfers, allowing the transfer-first ranking to retain a slightly slower route when it avoids a change. A common candidate is valid only when every participant can reach it.
 
 ## Ranking model
 

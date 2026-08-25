@@ -139,9 +139,23 @@
       }
       if (!starts.length) return Object.create(null);
 
-      var bestState = Object.create(null);
-      var bestStation = Object.create(null);
+      // Keep a Pareto frontier for every route-state.  A single scalar best
+      // time is not sufficient here: a slower label with fewer transfers can
+      // be the right answer for the transfer ranking (and vice versa).
+      var labelsByState = Object.create(null);
       var heap = new Heap();
+      function dominates(a, b) {
+        return a.minutes <= b.minutes && a.transfers <= b.transfers &&
+          (a.minutes < b.minutes || a.transfers < b.transfers);
+      }
+      function addLabel(key, label) {
+        var labels = labelsByState[key] || (labelsByState[key] = []);
+        if (labels.some(function (existing) { return dominates(existing, label) ||
+          (existing.minutes === label.minutes && existing.transfers === label.transfers); })) return false;
+        labelsByState[key] = labels.filter(function (existing) { return !dominates(label, existing); });
+        labelsByState[key].push(label);
+        return true;
+      }
       starts.forEach(function (start) {
         var key = start.station.id + '|';
         var state = {
@@ -152,8 +166,7 @@
           walkMinutes: start.walkMinutes,
           lines: []
         };
-        if (!bestState[key] || state.minutes < bestState[key].minutes) {
-          bestState[key] = state;
+        if (addLabel(key, state)) {
           heap.push({priority: state.minutes, key: key, state: state});
         }
       });
@@ -161,12 +174,7 @@
       while (heap.values.length) {
         var currentItem = heap.pop();
         var current = currentItem.state;
-        if (bestState[currentItem.key] !== current) continue;
-        var existing = bestStation[current.stationId];
-        if (!existing || current.minutes < existing.minutes ||
-            (current.minutes === existing.minutes && current.transfers < existing.transfers)) {
-          bestStation[current.stationId] = current;
-        }
+        if (!labelsByState[currentItem.key] || labelsByState[currentItem.key].indexOf(current) < 0) continue;
         adjacency[current.stationId].forEach(function (edge) {
           var changing = current.route && current.route !== edge.route;
           var boarding = !current.route;
@@ -174,8 +182,6 @@
           var minutes = current.minutes + Number(edge.minutes) + addedWait + (changing ? transferPenalty : 0);
           var transfers = current.transfers + (changing ? 1 : 0);
           var nextKey = edge.to + '|' + edge.route;
-          var old = bestState[nextKey];
-          if (old && (old.minutes < minutes || old.minutes === minutes && old.transfers <= transfers)) return;
           var lines = current.lines.slice();
           var displayLine = normalizedLine(edge.route, routes);
           if (lines[lines.length - 1] !== displayLine) lines.push(displayLine);
@@ -187,16 +193,46 @@
             walkMinutes: current.walkMinutes,
             lines: lines
           };
-          bestState[nextKey] = next;
-          heap.push({priority: minutes + transfers * 0.01, key: nextKey, state: next});
+          if (addLabel(nextKey, next)) heap.push({priority: minutes + transfers * 0.01, key: nextKey, state: next});
         });
       }
 
-      Object.keys(bestStation).forEach(function (stationId) {
-        var item = bestStation[stationId];
+      var stationLabels = Object.create(null);
+      Object.keys(labelsByState).forEach(function (key) {
+        var stationId = key.split('|')[0];
+        (stationLabels[stationId] || (stationLabels[stationId] = [])).push.apply(stationLabels[stationId], labelsByState[key]);
+      });
+      var bestStation = Object.create(null);
+      Object.keys(stationLabels).forEach(function (stationId) {
+        var frontier = stationLabels[stationId].filter(function (item, index, all) {
+          return !all.some(function (other, otherIndex) {
+            return index !== otherIndex && (dominates(other, item) ||
+              (otherIndex < index && other.minutes === item.minutes && other.transfers === item.transfers));
+          });
+        });
+        frontier.sort(function (a, b) {
+          if (options.routeObjective === 'fewestTransfers') return a.transfers - b.transfers || a.minutes - b.minutes;
+          return a.minutes - b.minutes || a.transfers - b.transfers;
+        });
+        var item = frontier[0];
+        item = Object.assign({}, item);
+        var routeOptions = frontier.map(function (route) {
+          return {
+            stationId: route.stationId,
+            route: route.route,
+            minutes: route.minutes,
+            durationMinutes: round(route.minutes, 0),
+            transfers: route.transfers,
+            walkMinutes: round(route.walkMinutes, 0),
+            lines: route.lines,
+            accessibilityViolations: options.requireAccessible && byId[stationId].accessibility !== 'full' ? 1 : 0
+          };
+        });
         item.durationMinutes = round(item.minutes, 0);
         item.walkMinutes = round(item.walkMinutes, 0);
         item.accessibilityViolations = options.requireAccessible && byId[stationId].accessibility !== 'full' ? 1 : 0;
+        item.routeOptions = routeOptions;
+        bestStation[stationId] = item;
       });
       return bestStation;
     }
@@ -217,7 +253,8 @@
             transfers: route.transfers,
             walkMinutes: route.walkMinutes,
             lines: route.lines,
-            accessibilityViolations: route.accessibilityViolations
+            accessibilityViolations: route.accessibilityViolations,
+            routeOptions: route.routeOptions
           });
         });
       });

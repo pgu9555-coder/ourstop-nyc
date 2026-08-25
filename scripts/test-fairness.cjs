@@ -21,5 +21,12 @@ assert.strictEqual(missing.valid, false); assert.deepStrictEqual(missing.missing
 assert.deepStrictEqual(fairness.rankCandidates({members, candidates, routeMatrix: matrix}, {requireAccessible:true}).map(x => x.id), ['fair','transfer','fast']);
 const objectMatrix = fairness.rankCandidates({members:[{id:'member'}], candidates:[{id:'candidate'}], routeMatrix:{member:{candidate:{minutes:12}}}});
 assert.strictEqual(objectMatrix[0].valid, true); assert.strictEqual(objectMatrix[0].mean, 12);
+const paretoMatrix = [{memberId:'member', candidateId:'candidate', durationMinutes:10, transfers:2, walkMinutes:3,
+  routeOptions:[{durationMinutes:10, transfers:2, walkMinutes:3, lines:['A','B','C']},{durationMinutes:14, transfers:0, walkMinutes:3, lines:['A']}]}];
+const paretoFast = fairness.rankCandidates({members:[{id:'member'}], candidates:[{id:'candidate'}], routeMatrix:paretoMatrix}, {sort:'fastest'})[0];
+const paretoEasy = fairness.rankCandidates({members:[{id:'member'}], candidates:[{id:'candidate'}], routeMatrix:paretoMatrix}, {sort:'fewestTransfers'})[0];
+assert.strictEqual(paretoFast.mean, 10); assert.strictEqual(paretoFast.maxTransfers, 2);
+assert.strictEqual(paretoEasy.mean, 14); assert.strictEqual(paretoEasy.maxTransfers, 0);
+assert.deepStrictEqual(paretoEasy.routes.member.lines, ['A']);
 assert.deepStrictEqual(fairness.rankCandidates({members:[{id:'member',requiresAccessibility:true}], candidates:[{id:'partial',accessibility:'partial'},{id:'full',accessibility:'full'}], routeMatrix:[{memberId:'member',candidateId:'partial',minutes:5},{memberId:'member',candidateId:'full',minutes:10}]}, {requireAccessible:true}).map(x => x.id), ['full']);
 console.log('NYC fairness checks passed.');

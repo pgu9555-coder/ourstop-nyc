@@ -2,7 +2,7 @@
 
 **Find a fair way to meet.**
 
-Pintu NYC is a browser-local MVP for choosing a meetup point by real NYC subway burden, not a geographic midpoint. Add two or more starting points and Pintu ranks reachable subway station complexes by the slowest person's estimated trip, total travel time, or transfers.
+Pintu NYC is a browser-local MVP for choosing a meetup point by estimated NYC subway burden, not a geographic midpoint. Add two or more starting points and Pintu ranks reachable subway station complexes by the slowest person's estimated trip, total travel time, or transfers.
 
 The route estimate is derived from a bundled snapshot of MTA New York City Transit static GTFS schedules and station data. It includes scheduled in-vehicle time, estimated waits, transfers, and a walking estimate to the nearest station. It is not real-time service status, turn-by-turn navigation, or a guarantee that a route is operating.
 
@@ -23,7 +23,7 @@ Open `http://localhost:8080`.
 - Transit-aware meetup candidates using the bundled MTA schedule graph.
 - Three ranking modes: fairest (minimize the longest trip), fastest overall, and fewest transfers.
 - Candidate details for each person's estimated minutes, transfers, walk time, and schedule caveats.
-- Clickable alternatives, external transit directions, a privacy-safe share summary, and purpose-filtered nearby places.
+- Clickable alternatives, participant-specific external transit directions, a privacy-safe share summary, and purpose-filtered nearby places.
 - Leaflet/OpenStreetMap map preview with participant origins and the selected station.
 - A local decision spinner and USD group ledger as secondary tools. The ledger supports exact-cent settlement and expense editing/deletion.
 - Browser persistence for the secondary tools. Current saves use `pintu_nyc_*`; legacy `midlane_nyc_*` data remains readable.
@@ -58,15 +58,15 @@ Shared rooms, invitations, accounts, authentication, cross-device synchronizatio
 
 ## Checks
 
-Run the full local check suite:
+Install the browser-test dependency once, then run the full suite:
 
 ```powershell
-node scripts/test-fairness.cjs
-node scripts/test-transit.cjs
-node scripts/test-nyc.cjs
+npm install
+npx playwright install chromium
+npm test
 ```
 
-The checks cover ranking behavior, the MTA graph, settlement math, spinner/ledger regression guards, map adapter compatibility, and the packaged worker's GET/HEAD/404/405 behavior and CSP.
+The checks cover ranking behavior, the MTA graph, settlement math, map-provider failure states, the packaged worker's GET/HEAD/404/405 behavior and CSP, plus a real Chromium journey through sample planning, ranking changes, alternative selection, the spinner, and the ledger.
 
 ## Hosted preview build
 

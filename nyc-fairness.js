@@ -27,10 +27,26 @@
   }
   function key(a, b) { return String(a) + '::' + String(b); }
 
-  function makeRouteIndex(routeMatrix) {
+  function chooseRoute(route, mode) {
+    if (!route || typeof route !== 'object') return route;
+    var choices = [route].concat(listOf(route.routeOptions)).filter(function (choice) {
+      return !!normalizeRoute(choice);
+    });
+    if (!choices.length) return route;
+    choices.sort(function (a, b) {
+      var left = normalizeRoute(a), right = normalizeRoute(b);
+      if (mode === 'fewestTransfers') {
+        return compareNumbers(left.transfers, right.transfers) || compareNumbers(left.minutes, right.minutes);
+      }
+      return compareNumbers(left.minutes, right.minutes) || compareNumbers(left.transfers, right.transfers);
+    });
+    return choices[0];
+  }
+
+  function makeRouteIndex(routeMatrix, mode) {
     var index = Object.create(null);
     function put(member, candidate, route) {
-      if (route && typeof route === 'object') index[key(member, candidate)] = route;
+      if (route && typeof route === 'object') index[key(member, candidate)] = chooseRoute(route, mode);
     }
     if (Array.isArray(routeMatrix)) {
       routeMatrix.forEach(function (r) {
@@ -74,6 +90,7 @@
   function scoreOne(memberList, candidate, routes, originalIndex) {
     var candidateId = idOf(candidate, originalIndex);
     var times = [], total = 0, transfers = 0, walk = 0, alerts = 0;
+    var selectedRoutes = Object.create(null);
     var missingRoutes = [], invalidRoutes = [], accessViolations = 0;
     memberList.forEach(function (member, memberIndex) {
       var memberId = idOf(member, memberIndex);
@@ -81,6 +98,7 @@
       if (!route) { missingRoutes.push(memberId); return; }
       var normalized = normalizeRoute(route);
       if (!normalized) { invalidRoutes.push(memberId); return; }
+      selectedRoutes[memberId] = route;
       times.push(normalized.minutes); total += normalized.minutes;
       transfers += normalized.transfers; walk += normalized.walkMinutes; alerts += normalized.alertCount;
       accessViolations += Math.max(normalized.accessibilityViolations,
@@ -105,6 +123,7 @@
         var r = routes[key(idOf(m, i), candidateId)]; var n = normalizeRoute(r); return n ? n.walkMinutes : Infinity;
       })) : Infinity,
       alertCount: alerts, accessibilityViolations: accessViolations,
+      routes: selectedRoutes,
       missingRoutes: missingRoutes, invalidRoutes: invalidRoutes, _index: originalIndex
     };
   }
@@ -124,14 +143,15 @@
   function rankCandidates(input, options) {
     input = input || {}; options = options || {};
     var members = listOf(input.members), candidates = listOf(input.candidates);
-    var routes = makeRouteIndex(input.routeMatrix || input.routes);
+    var mode = options.sort || options.mode || 'fairest';
+    var routes = makeRouteIndex(input.routeMatrix || input.routes, mode);
     var scored = candidates.map(function (candidate, index) { return scoreOne(members, candidate, routes, index); });
     if (options.requireAccessible || options.accessibleOnly) {
       scored = scored.filter(function (item) {
         return item.accessibilityViolations === 0 && candidateAccessible(item.candidate);
       });
     }
-    scored.sort(comparator(options.sort || options.mode || 'fairest'));
+    scored.sort(comparator(mode));
     return scored;
   }
 

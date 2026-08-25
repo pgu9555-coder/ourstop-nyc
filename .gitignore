@@ -1,3 +1,4 @@
 dist/
 site.tar.gz
 data-source/
+node_modules/

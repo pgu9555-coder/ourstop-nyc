@@ -37,11 +37,15 @@ fs.writeFileSync(path.join(root, 'dist', '.openai', 'source.json'), `${JSON.stri
 
 const toMsys = (value) => value.replace(/^([A-Za-z]):/, (_, drive) => `/${drive.toLowerCase()}`).replace(/\\/g, '/');
 const quote = (value) => `'${value.replace(/'/g, `'"'"'`)}'`;
-const command = [helper, root, archive].map((value) => quote(toMsys(value))).join(' ');
+// Keep project/archive arguments relative to the already-selected cwd. This
+// avoids Git Bash trying to recreate an absolute Windows workspace path when
+// the host sandbox only grants the current repository write access.
+const archiveName = path.basename(archive);
+const command = [quote(toMsys(helper)), quote('.'), quote(archiveName)].join(' ');
 const packaged = spawnSync(bash, ['-lc', command], { cwd: root, encoding: 'utf8' });
 if (packaged.status !== 0) throw new Error((packaged.stderr || packaged.stdout).trim());
 
-const listing = spawnSync(bash, ['-lc', `tar -tzf ${quote(toMsys(archive))}`], { cwd: root, encoding: 'utf8' });
+const listing = spawnSync(bash, ['-lc', `tar -tzf ${quote(archiveName)}`], { cwd: root, encoding: 'utf8' });
 if (listing.status !== 0) throw new Error((listing.stderr || listing.stdout).trim());
 for (const required of ['dist/server/index.js', 'dist/.openai/hosting.json', 'dist/.openai/source.json']) {
   if (!listing.stdout.split(/\r?\n/).includes(required)) throw new Error(`Archive is missing ${required}`);
