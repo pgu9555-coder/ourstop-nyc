@@ -2,11 +2,15 @@
 
 **Find the middle. Split the rest.**
 
-Midlane NYC is a small, English-language planning preview for New York City. It includes a midpoint finder, a decision spinner, and a USD group ledger. It is intentionally a browser-local prototype: it does not create rooms, identify users, or synchronize data between devices.
+Midlane NYC is the English-language New York version of Pintu. The page keeps
+the same core flows—meet in the middle, decision spinner, food picks, shared
+rooms, and group ledger—while using NYC address search, USD formatting, and
+NYC-oriented route information.
 
 ## Run locally
 
-Serve this directory over HTTP. Browser location requires either a secure context or `localhost`.
+Serve this directory over HTTP. Browser location requires either a secure
+context or `localhost`.
 
 ```powershell
 cd C:\Users\BitAltas\Documents\Codex\2026-07-15\si-ka\pintu-nyc
@@ -15,31 +19,80 @@ node scripts/serve.cjs
 
 Open `http://localhost:8080`.
 
-## What works in this preview
+## Current product behavior
 
-- Midpoint search for NYC addresses, using NYC Planning Labs GeoSearch.
-- Optional browser location only after the user presses the location button.
-- A local decision spinner with no prefilled names.
-- A local USD ledger with exact-cent settlement, expense editing, and clearing.
-- Browser persistence under `midlane_nyc_*` keys. Existing `pintu_nyc_*` data is read once for a gentle local migration; every new save uses the Midlane keys.
+- Address autocomplete and geocoding use NYC Planning Labs GeoSearch.
+- The midpoint flow accepts each person's starting point, shows nearby places,
+  and ranks candidate meeting points by a fairness score.
+- Each candidate can be compared in three modes: Balanced, Subway, or Taxi.
+  Subway results include estimated duration, transfers, and available line
+  names. Taxi results include estimated duration and a clearly labelled NYC
+  planning price range; they are not Uber/Lyft quotes.
+- A shared midpoint room or shared ledger can be created with a room code.
+  Other devices can join with that code, and the shared room state is refreshed
+  periodically through the CloudBase `roomGateway` service.
+- The Share action creates an invitation URL. If the receiving browser already
+  has a saved display name, it attempts to join automatically; otherwise the
+  room code is prefilled on the home screen for the user to confirm.
+- The decision spinner starts empty. Food cards are built from the latest
+  nearby-place search and can be passed or saved. Ledger amounts are stored as
+  integer cents and settlement is calculated locally and, when in a room,
+  synchronized to the shared ledger.
+
+## Route configuration
+
+`POST /api/routes/compare` is a server-side boundary around Google Routes API.
+The browser never receives the provider key. Set the hosted runtime value
+`GOOGLE_MAPS_API_KEY` before deploying to enable live route comparison.
+
+The endpoint intentionally rejects oversized requests, more than eight origins
+or four candidate destinations, and coordinates outside a broad New York
+metropolitan-area boundary. These limits prevent an accidental or abusive
+request from multiplying Google Routes billing. If the key is not configured,
+the UI still shows the geometric midpoint and nearby places but reports that
+live subway/taxi data is unavailable; it never invents travel times or prices.
+
+Google Routes usage may incur charges and requires the appropriate Google Cloud
+project, API enablement, billing account, and usage limits. Starting-point
+coordinates are sent to the route provider when the user presses Calculate.
 
 ## Data and third-party services
 
-Midlane stores the spinner and ledger only in the current browser's local storage. Typed starting points are sent to NYC Planning Labs GeoSearch for address lookup. Map tiles are provided by OpenStreetMap, and nearby-place queries are sent to the public Overpass API. Location is requested only after the location control is pressed. Do not enter sensitive information in this preview.
+Room and ledger data are stored through the shared CloudBase room service so
+the room code works across devices. The anonymous web session is used only to
+associate a browser with its room membership; it is not a full social-account
+profile. Spinner names, food-card state, and the local fallback ledger are kept
+under `midlane_nyc_*` local-storage keys. Existing `pintu_nyc_*` values are read
+for a gentle one-time migration, while new saves use the Midlane namespace.
 
-## Not included
-
-- Shared rooms, invitations, accounts, authentication, or cross-device synchronization.
-- Production map-provider guarantees, quotas, monitoring, terms, or a privacy-policy workflow.
+Typed addresses go to NYC Planning Labs GeoSearch, map tiles come from
+OpenStreetMap, and nearby-place queries use the public Overpass API. Browser
+location is requested only after the user presses the location control. Do not
+enter sensitive information into the demo.
 
 ## Before a production launch
 
-Use a production backend and authenticated sharing; contract production-grade mapping/search providers; complete privacy, retention/deletion, accessibility, security, and monitoring reviews; and verify all third-party attribution and terms.
+Configure and monitor CloudBase and Google Routes, confirm provider quotas and
+terms, publish a privacy/retention/deletion policy, review room-code access and
+anonymous membership behavior, and complete accessibility, security, and
+observability checks. Keep the Google key server-side and set billing alerts.
 
 ## Checks
 
-Run `node scripts/test-nyc.cjs`. The check covers branding, storage namespacing/migration, core settlement math, adapter behavior, required UI markers, and JavaScript syntax.
+Run:
+
+```powershell
+node scripts/test-nyc.cjs
+```
+
+The check covers asset packaging, branding and storage namespacing, shared-room
+create/join payloads, invitation auto-join wiring, spinner and ledger guards,
+taxi/subway scoring, route-adapter behavior, request limits, the unconfigured
+route response, static-worker routes, and JavaScript syntax.
 
 ## Hosted preview build
 
-Run `node scripts/package-site.cjs` from a clean commit to build the self-contained Cloudflare Worker, add its source commit to the archive, invoke the official Sites packaging helper, and verify the resulting `site.tar.gz`. The generated directory and archive are intentionally excluded from Git.
+Run `node scripts/package-site.cjs` to build the self-contained Cloudflare
+Worker, include the source commit in the archive, invoke the official Sites
+packaging helper, and verify `site.tar.gz`. Generated output is intentionally
+excluded from Git.

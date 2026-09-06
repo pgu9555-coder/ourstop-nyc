@@ -37,5 +37,40 @@
     var currentMod=((current%360)+360)%360;
     return current+(turns*360)+((target-currentMod+360)%360);
   }
-  return {splitCents:splitCents,settlement:settlement,targetRotation:targetRotation};
+  function mean(values){return values.length?values.reduce(function(sum,value){return sum+value;},0)/values.length:0;}
+  function routeStats(minutes){
+    /* A provider can legitimately return no route for one origin (for example
+       a subway-only destination outside the transit network). Treat that as a
+       missing observation instead of throwing while ranking every candidate. */
+    var clean=(minutes||[]).map(function(value){
+      if(value==null)return NaN;
+      if(typeof value==='object')value=value.minutes;
+      return Number(value);
+    }).filter(Number.isFinite);
+    if(!clean.length)return {average:0,worst:0,spread:0,score:Infinity};
+    var average=mean(clean),worst=Math.max.apply(Math,clean),spread=worst-Math.min.apply(Math,clean);
+    return {average:average,worst:worst,spread:spread,score:Number((average+worst*.22+spread*.38).toFixed(2))};
+  }
+  function scoreCandidate(candidate,preference){
+    var taxi=routeStats((candidate.taxi||[]).map(function(route){return route&&route.minutes;}));
+    var subway=routeStats((candidate.subway||[]).map(function(route){return route&&route.minutes;}));
+    var taxiReady=isFinite(taxi.score),subwayReady=isFinite(subway.score),score=Infinity;
+    if(preference==='taxi')score=taxi.score;
+    else if(preference==='subway')score=subway.score;
+    else if(taxiReady&&subwayReady)score=taxi.score*.45+subway.score*.55;
+    else score=taxiReady?taxi.score:subway.score;
+    return {score:score,taxi:taxi,subway:subway};
+  }
+  function rankCandidates(candidates,preference){
+    return (candidates||[]).map(function(candidate){return Object.assign({},candidate,{fairness:scoreCandidate(candidate,preference||'balanced')});})
+      .sort(function(a,b){return a.fairness.score-b.fairness.score;});
+  }
+  /* This is an explicitly labelled planning estimate, not an Uber/Lyft quote.
+     The range absorbs traffic, waiting, tolls, tips and provider pricing. */
+  function taxiEstimate(distanceMiles,durationMinutes){
+    var distance=Math.max(0,Number(distanceMiles)||0),minutes=Math.max(0,Number(durationMinutes)||0);
+    var metered=5.25+distance*3.5+minutes*.32;
+    return {low:Math.max(8,Math.round(metered*.9)),high:Math.max(12,Math.round(metered*1.35+4))};
+  }
+  return {splitCents:splitCents,settlement:settlement,targetRotation:targetRotation,routeStats:routeStats,scoreCandidate:scoreCandidate,rankCandidates:rankCandidates,taxiEstimate:taxiEstimate};
 });

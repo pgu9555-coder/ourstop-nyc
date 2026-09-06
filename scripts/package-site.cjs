@@ -6,7 +6,7 @@ const { spawnSync } = require('child_process');
 
 const root = path.resolve(__dirname, '..');
 const archive = path.join(root, 'site.tar.gz');
-const helper = 'C:\\Users\\BitAltas\\.codex\\plugins\\cache\\openai-bundled\\sites\\0.1.34\\scripts\\package-site.sh';
+const helper = 'C:\\Users\\BitAltas\\.codex\\plugins\\cache\\openai-bundled\\sites\\0.1.57\\scripts\\package-site.sh';
 const bashCandidates = [
   process.env.MIDLANE_BASH,
   'D:\\Git\\bin\\bash.exe',
@@ -22,8 +22,8 @@ function git(args) {
   return result.stdout.trim();
 }
 
-const dirty = git(['status', '--porcelain', '--untracked-files=no']);
-if (dirty) throw new Error('Commit tracked changes before packaging the deployment.');
+const dirty = git(['status', '--porcelain']);
+if (dirty) throw new Error('Commit or remove all working-tree changes before packaging the deployment.');
 const commitSha = git(['rev-parse', 'HEAD']);
 require(path.join(__dirname, 'build-site.cjs'));
 fs.writeFileSync(path.join(root, 'dist', '.openai', 'source.json'), `${JSON.stringify({ commit_sha: commitSha })}\n`, 'utf8');
