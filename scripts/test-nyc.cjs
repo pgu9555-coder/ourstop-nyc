@@ -29,6 +29,7 @@ assert(/await syncSelected\(\{lat:p\.lat,lng:p\.lng,label:input\.value\}\)/.test
 assert(/setInterval\(refreshVisibleRoom,2500\)/.test(html),'visible shared rooms must refresh promptly');
 assert(/refreshSeq:\{midpoint:0,ledger:0\}/.test(html)&&/sequence!==app\.refreshSeq\[type\]/.test(html),'stale room refresh responses must not overwrite newer state');
 assert(/function roomFingerprint\(room\)/.test(html)&&/if\(!changed\)return/.test(html),'unchanged polling responses must not rebuild interactive controls');
+assert(/ledgerDirty:false/.test(html)&&/if\(app\.rooms\.ledger&&app\.cloudLedger\)\{app\.ledgerDirty=true;syncSharedLedger\(\)\}/.test(html)&&/type==='ledger'&&app\.ledgerDirty/.test(html),'pending shared-ledger edits must be protected from polling overwrites');
 assert(/revision: Number\(row\.revision \|\| 0\)/.test(fs.readFileSync(path.join(root,'api','rooms','action.js'),'utf8')),'room responses must expose the server revision');
 assert(/id="recalculate"[^>]*>Recalculate<\/button><\/div>\s*<div id="decision-card"/.test(html),'shared decision controls must stay visible without a local midpoint calculation');
 assert(/en-US/.test(html)&&/currency:'USD'/.test(html),'USD/en-US formatting missing'); assert(/function loadNames\(\)/.test(html)&&/return \[\]/.test(html),'spinner must default empty');
