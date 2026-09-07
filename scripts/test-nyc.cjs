@@ -44,6 +44,30 @@ assert(!/CONFIG\.overpass/.test(adapter),'browser must not call Overpass directl
 assert(/\/api\/places\/nearby/.test(adapter),'nearby search must use the same-origin proxy');
 assert(fs.existsSync(path.join(root,'api','places','nearby.js')),'nearby proxy is missing');
 const ledgerPublic=roomAction._test.publicData({id:'room-1',code:'ABC234',tool_type:'ledger',name:'Ledger',state:{}},null,[]); assert.strictEqual(ledgerPublic.type,'ledger'); assert.strictEqual(ledgerPublic.toolType,'ledger'); assert.strictEqual(ledgerPublic.room.toolType,'ledger');
+/* One signed-in member may contribute more than one starting point. Replacing that
+   member's point set must keep every submitted point and every other member's data. */
+const replaceOwnedMeetupPoints=roomAction._test.replaceOwnedMeetupPoints;
+assert.strictEqual(typeof replaceOwnedMeetupPoints,'function','room gateway must expose the owned-point replacement seam');
+const existingMeetupPoints=[
+  {uid:'owner-1',pointId:'point-a',name:'Owner',address:'Times Square',lat:40.758,lng:-73.9855},
+  {uid:'guest-1',pointId:'point-g',name:'Guest',address:'Wall Street',lat:40.706,lng:-74.009}
+];
+const twoOwnerPoints=replaceOwnedMeetupPoints(existingMeetupPoints,'owner-1','Owner',[
+  {pointId:'point-a',address:'Times Square',lat:40.758,lng:-73.9855},
+  {pointId:'point-b',address:'Flushing',lat:40.759,lng:-73.83}
+]);
+assert.deepStrictEqual(twoOwnerPoints.filter(point=>point.uid==='owner-1').map(point=>point.address),['Times Square','Flushing'],'adding a second point must not replace the first point');
+assert.strictEqual(twoOwnerPoints.filter(point=>point.uid==='guest-1').length,1,'syncing one member must preserve other members\' points');
+const afterOwnerDeletesFirst=replaceOwnedMeetupPoints(twoOwnerPoints,'owner-1','Owner',[
+  {pointId:'point-b',address:'Flushing',lat:40.759,lng:-73.83}
+]);
+assert.deepStrictEqual(afterOwnerDeletesFirst.filter(point=>point.uid==='owner-1').map(point=>point.address),['Flushing'],'deleting an owned point must remove it from the shared room');
+assert.strictEqual(afterOwnerDeletesFirst.filter(point=>point.uid==='guest-1').length,1,'deleting an owned point must not remove another member\'s point');
+assert.throws(()=>replaceOwnedMeetupPoints([], 'owner-1', 'Owner', Array.from({length:9},(_,index)=>({pointId:`point-${index}`,address:`Point ${index}`,lat:40.7,lng:-74}))),/eight|8/i,'a member must not store more than eight starting points');
+assert.throws(()=>replaceOwnedMeetupPoints([], 'owner-1', 'Owner', [
+  {pointId:'duplicate',address:'First',lat:40.7,lng:-74},
+  {pointId:'duplicate',address:'Second',lat:40.71,lng:-74.01}
+]),/point|duplicate/i,'duplicate point IDs must be rejected before they can collapse UI rows');
 new vm.Script(adapter); new vm.Script(roomAdapter); new vm.Script(routeAdapter); new vm.Script(read('nyc-core.js')); const inline=html.match(/<script>\s*addEventListener\('DOMContentLoaded',[\s\S]*?<\/script>/);assert(inline,'inline app script missing');new vm.Script(inline[0].replace(/^<script>\s*/,'').replace(/<\/script>$/,''));
 const shares=core.splitCents(1001,['A','B','C']);assert.deepStrictEqual(shares.map(x=>x.cents),[334,334,333]);assert.strictEqual(shares.reduce((s,x)=>s+x.cents,0),1001);
 const lines=core.settlement(['A','B','C'],[{payer:'A',cents:1001,splitMembers:['A','B','C']}]);assert.strictEqual(lines.reduce((s,x)=>s+x.cents,0),667);assert.deepStrictEqual(lines.map(x=>x.cents),[334,333]);

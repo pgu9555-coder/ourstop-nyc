@@ -10,7 +10,7 @@ const crypto = require('node:crypto');
 
 const ACTIONS = new Set([
   'create', 'join', 'getRoom', 'listMyRooms', 'leave', 'disband',
-  'setMeetupPoint', 'publishDecisionCandidates', 'setDecisionVote',
+  'setMeetupPoint', 'syncMeetupPoints', 'publishDecisionCandidates', 'setDecisionVote',
   'confirmDecisionCandidate', 'reopenDecision', 'syncLedger'
 ]);
 const JOIN_WINDOW_MS = 60_000;
@@ -177,6 +177,28 @@ function noteJoinFailure(req, code) {
   current.count += 1; joinFailures.set(key, current);
 }
 
+function replaceOwnedMeetupPoints(existingPoints, ownerUid, ownerName, requestedPoints) {
+  const existing = Array.isArray(existingPoints) ? existingPoints : [];
+  const requested = Array.isArray(requestedPoints) ? requestedPoints : [];
+  if (requested.length > 8) throw Object.assign(new Error('You can add up to 8 starting points.'), { code: 'TOO_MANY_POINTS' });
+  const seenPointIds = new Set();
+  const owned = requested.map((raw) => {
+    const point = raw && typeof raw === 'object' ? raw : {};
+    const lat = Number(point.lat); const lng = Number(point.lng); const address = String(point.address || point.label || '').trim();
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180 || !address || address.length > 240) {
+      throw Object.assign(new Error('Each starting point needs a valid address and location.'), { code: 'INVALID_POINT' });
+    }
+    const requestedId = String(point.pointId || '').trim();
+    if (requestedId && !/^[A-Za-z0-9_-]{1,80}$/.test(requestedId)) throw Object.assign(new Error('Invalid starting point identifier.'), { code: 'INVALID_POINT' });
+    const pointId = requestedId || `point-${crypto.randomUUID()}`;
+    if (seenPointIds.has(pointId)) throw Object.assign(new Error('Starting point identifiers must be unique.'), { code: 'INVALID_POINT' });
+    seenPointIds.add(pointId);
+    return { pointId, uid: String(ownerUid), name: String(ownerName), address, lat, lng, color: String(point.color || '#3E6E8E') };
+  });
+  const others = existing.filter(point => !point || point.uid !== String(ownerUid));
+  return others.concat(owned);
+}
+
 async function execute(req, action, payload, user) {
   if (action === 'create') {
     const type = payload.room && payload.room.toolType || payload.type || 'midpoint';
@@ -243,6 +265,7 @@ async function execute(req, action, payload, user) {
   const membershipContext = await requireMembership(payload, user, action === 'leave' || action === 'disband');
   const { row, member, members } = membershipContext;
   if (action === 'getRoom') return publicData(row, member, members);
+  if ((action === 'setMeetupPoint' || action === 'syncMeetupPoints') && row.tool_type !== 'midpoint') throw Object.assign(new Error('Starting points are only available in meetup rooms.'), { code: 'WRONG_ROOM_TYPE' });
   if (action === 'leave') {
     await supabaseRequest('PATCH', `/rest/v1/room_memberships?id=eq.${encodeURIComponent(member.id)}`, { active: false, left_at: nowIso(), membership_epoch: epoch() });
     return { left: true, docId: row.id };
@@ -257,8 +280,15 @@ async function execute(req, action, payload, user) {
     const point = Object.assign({}, payload.person || {}, { uid: user.uid, name: member.display_name });
     if (!Number.isFinite(Number(point.lat)) || !Number.isFinite(Number(point.lng))) throw Object.assign(new Error('A valid location is required.'), { code: 'INVALID_POINT' });
     const meetup = Object.assign({}, state.meetup || {}); const people = Array.isArray(meetup.people) ? meetup.people.slice() : [];
-    const index = people.findIndex(item => item && item.uid === user.uid); if (index >= 0) people[index] = Object.assign({}, people[index], point); else people.push(point);
+    const requestedId = String(point.pointId || '').trim();
+    if (requestedId && !/^[A-Za-z0-9_-]{1,80}$/.test(requestedId)) throw Object.assign(new Error('Invalid starting point identifier.'), { code: 'INVALID_POINT' });
+    const pointId = requestedId || 'legacy'; point.pointId = pointId;
+    const index = people.findIndex(item => item && item.uid === user.uid && String(item.pointId || 'legacy') === pointId); if (index >= 0) people[index] = Object.assign({}, people[index], point); else if (people.filter(item => item && item.uid === user.uid).length < 8) people.push(point); else throw Object.assign(new Error('You can add up to 8 starting points.'), { code: 'TOO_MANY_POINTS' });
     state.meetup = Object.assign(meetup, { people });
+  } else if (action === 'syncMeetupPoints') {
+    const meetup = Object.assign({}, state.meetup || {});
+    meetup.people = replaceOwnedMeetupPoints(meetup.people, user.uid, member.display_name, payload.points);
+    state.meetup = meetup;
   } else if (action === 'publishDecisionCandidates') {
     const candidates = Array.isArray(payload.candidates) ? payload.candidates.slice(0, 30) : [];
     if (!candidates.length) throw Object.assign(new Error('At least one place is required.'), { code: 'INVALID_CANDIDATES' });
@@ -301,4 +331,4 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-module.exports._test = { execute, authenticate, baseState, publicData };
+module.exports._test = { execute, authenticate, baseState, publicData, replaceOwnedMeetupPoints };
