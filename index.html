@@ -6,8 +6,8 @@
   <meta name="description" content="Midlane NYC: shared rooms for fair meetups, quick decisions, food picks, and group expenses.">
   <meta name="theme-color" content="#0f3d36">
   <title>Midlane NYC — Find the middle. Split the rest.</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIINfQv7H0dD3BPl0WpaCEYHepV9QdDfdc=" crossorigin="anonymous">
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9coqIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" defer crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" defer crossorigin="anonymous"></script>
   <script src="nyc-core.js" defer></script>
   <script src="nyc-map-adapter.js" defer></script>
   <script src="nyc-room-adapter.js" defer></script>
@@ -63,9 +63,9 @@ addEventListener('DOMContentLoaded', () => {'use strict';
   function rememberRooms(){save(KEYS.rooms,app.rooms)}
   function rememberName(name){if(!name)return;localStorage.setItem(KEYS.profile,name);['home-name','mid-name','ledger-owner-name'].forEach(id=>{const input=$('#'+id);if(input&&!input.value)input.value=name})}
   const rememberedName=localStorage.getItem(KEYS.profile)||'';rememberName(rememberedName);
-  function setRoom(type,data){app.rooms[type]={type:type,docId:data.docId,room:data.room,viewer:data.viewer||null,code:data.room&&data.room.code||''};rememberRooms();if(type==='midpoint')renderMidRoom();else{loadCloudLedger();renderLedger()}return app.rooms[type]}
+  function setRoom(type,data){var resolved=(type||data&&data.type||data&&data.toolType||data&&data.room&&data.room.toolType)==='ledger'?'ledger':'midpoint';app.rooms[resolved]={type:resolved,docId:data.docId,room:data.room,viewer:data.viewer||null,code:data.code||data.room&&data.room.code||''};rememberRooms();if(resolved==='midpoint')renderMidRoom();else{loadCloudLedger();renderLedger()}return app.rooms[resolved]}
   function roomShare(session){const url=new URL(location.href);url.search='';url.hash='';url.searchParams.set('room',session.code);const text=`Join my ${session.type==='midpoint'?'Midlane meetup':'Midlane ledger'}: ${session.code}`;if(navigator.share)return navigator.share({title:'Midlane NYC',text:text,url:url.href}).catch(()=>{});return navigator.clipboard.writeText(text+' '+url.href).then(()=>alert('Invite copied.'))}
-  async function joinAny(code,name,type){if(!name.trim())throw Error('Enter your name first.');rememberName(name.trim());const data=await MidlaneNYCRoom.join(code,name.trim(),type||'auto');setRoom(data.type,data);show(data.type==='midpoint'?'midpoint':'ledger')}
+  async function joinAny(code,name,type){if(!name.trim())throw Error('Enter your name first.');rememberName(name.trim());const data=await MidlaneNYCRoom.join(code,name.trim(),type||'auto'),resolved=(data.type||data.toolType||data.room&&data.room.toolType)==='ledger'?'ledger':'midpoint';setRoom(resolved,data);show(resolved)}
   async function createTyped(type,name){if(!name.trim())throw Error('Enter your name first.');rememberName(name.trim());const data=await MidlaneNYCRoom.create(type,name.trim());setRoom(type,data);return data}
   function busy(button,work,label){const old=button.textContent;button.disabled=true;button.textContent=label||'Working…';return Promise.resolve().then(work).catch(error=>alert(error.message||'Room service failed.')).finally(()=>{button.disabled=false;button.textContent=old})}
   $('#home-join').onclick=()=>busy($('#home-join'),()=>joinAny($('#home-code').value,$('#home-name').value,'auto'),'Joining…');

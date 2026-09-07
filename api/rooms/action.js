@@ -140,7 +140,8 @@ function publicRoom(row, members) {
   return room;
 }
 function publicData(row, member, members) {
-  return { docId: row.id, code: row.code, room: publicRoom(row, members), viewer: member ? publicMember(member, true) : null };
+  const toolType = row.tool_type === 'ledger' ? 'ledger' : 'midpoint';
+  return { docId: row.id, code: row.code, type: toolType, toolType, room: publicRoom(row, members), viewer: member ? publicMember(member, true) : null };
 }
 async function requireMembership(payload, user, allowClosed = false) {
   const docId = String(payload.docId || '').trim();
