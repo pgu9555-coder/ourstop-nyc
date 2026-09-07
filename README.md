@@ -102,7 +102,8 @@ excluded from Git.
 The repository is also Vercel-compatible: `index.html` and the JavaScript
 adapters are served as static assets, while `api/routes/compare.js` is a Node
 Serverless Function. Import the repository into Vercel with the project root
-set to this directory, keep the framework preset as **Other**, and add the
+set to this directory; `vercel.json` runs `npm run vercel-build` and publishes
+the generated `dist` directory. Keep the framework preset as **Other**, and add the
 server-only environment variable `GOOGLE_MAPS_API_KEY`. No key is bundled into
 the browser assets. The function preserves the same request-size, origin and
 candidate limits as the Cloudflare Worker route.

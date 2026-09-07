@@ -1,0 +1,15 @@
+/* Build the static files consumed by Vercel's outputDirectory. */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { SITE_ASSETS } = require('./site-assets.cjs');
+
+const root = path.resolve(__dirname, '..');
+const dist = path.join(root, 'dist');
+const assets = [...new Set(SITE_ASSETS.map(asset => asset.source))];
+
+fs.rmSync(dist, { recursive: true, force: true });
+fs.mkdirSync(dist, { recursive: true });
+for (const asset of assets) fs.copyFileSync(path.join(root, asset), path.join(dist, asset));
+console.log(`Built Vercel static output in ${dist}.`);
