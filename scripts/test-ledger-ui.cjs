@@ -115,6 +115,20 @@ async function main() {
     releaseHeldSync(); releaseHeldSync = null; announceHeldSync = null;
     await page.waitForFunction(() => document.querySelector('[data-room-doc="ledger-room-1"]')?.textContent.includes('Trips Background Refresh'));
     assert.equal(rooms[0].ledger.name, 'Trips Background Refresh', 'background save must update the room before refreshing Trips');
+
+    /* Creating and renaming can happen in the same millisecond. Force the
+       browser clock to the stored name version and require a strictly newer
+       mutation timestamp so the default server name cannot win the tie. */
+    await page.locator('[data-room-doc="ledger-room-1"]').click(); await page.waitForFunction(() => document.querySelector('#trip-name')?.value === 'Trips Background Refresh');
+    const storedNameTimestamp = rooms[0].ledger.nameUpdatedAt;
+    await page.evaluate((stamp) => {
+      const originalNow = Date.now; Date.now = () => stamp;
+      try { const input = document.querySelector('#trip-name'); input.value = 'Same Millisecond Rename'; input.dispatchEvent(new Event('input', { bubbles: true })); }
+      finally { Date.now = originalNow; }
+    }, storedNameTimestamp);
+    await page.waitForTimeout(700);
+    assert.equal(rooms[0].ledger.name, 'Same Millisecond Rename', 'same-millisecond rename must beat the stored default/name version');
+    assert(rooms[0].ledger.nameUpdatedAt > storedNameTimestamp, 'local ledger name timestamps must increase monotonically');
     console.log('Ledger UI checks passed.');
   } finally {
     await context.close(); await guestContext.close(); await browser.close(); await new Promise(resolve => server.close(resolve));
