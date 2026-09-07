@@ -17,6 +17,10 @@ const JOIN_WINDOW_MS = 60_000;
 const JOIN_MAX_FAILURES = 12;
 const joinFailures = new Map();
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const LEDGER_COLORS = ['#0F3D36', '#B8842A', '#3E6E8E', '#A8506E', '#C05B3C', '#4C5C5B'];
+const MAX_LEDGER_MEMBERS = 500;
+const MAX_LEDGER_EXPENSES = 1000;
+const MAX_LEDGER_TOMBSTONES = 2000;
 
 function env() {
   return {
@@ -135,7 +139,8 @@ function publicMember(member, includeEpoch) {
 }
 function publicRoom(row, members) {
   const state = row.state && typeof row.state === 'object' ? row.state : {};
-  const room = Object.assign({}, state, { id: row.id, docId: row.id, code: row.code, toolType: row.tool_type, name: row.name, revision: Number(row.revision || 0), members: members.map(member => publicMember(member, false)) });
+  const displayName = state.ledger && state.ledger.name || state.name || row.name;
+  const room = Object.assign({}, state, { id: row.id, docId: row.id, code: row.code, toolType: row.tool_type, name: displayName, revision: Number(row.revision || 0), members: members.map(member => publicMember(member, false)) });
   if (room.meetup && !Array.isArray(room.meetup.people)) room.meetup.people = [];
   return room;
 }
@@ -177,6 +182,180 @@ function noteJoinFailure(req, code) {
   current.count += 1; joinFailures.set(key, current);
 }
 
+function cloneJson(value) { return JSON.parse(JSON.stringify(value)); }
+function cleanLedgerId(value, label) {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
+  const id = typeof value === 'string' ? value.trim() : '';
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id) || ['__proto__', 'prototype', 'constructor'].includes(id)) {
+    throw Object.assign(new Error(`${label} identifier is invalid.`), { code: 'INVALID_LEDGER' });
+  }
+  return id;
+}
+function cleanLedgerTimestamp(value, now, label, allowExistingFuture) {
+  const number = Number(value || 0);
+  if (!Number.isFinite(number) || number < 0) throw Object.assign(new Error(`${label} timestamp is invalid.`), { code: 'INVALID_LEDGER' });
+  const integer = Math.floor(number);
+  if (integer > now + 5 * 60_000) {
+    if (allowExistingFuture) return now;
+    throw Object.assign(new Error('Your device clock is too far ahead. Correct it and try again.'), { code: 'INVALID_LEDGER' });
+  }
+  return integer;
+}
+function normalizeLedgerTombstones(source, now, label, allowExistingFuture) {
+  if (source == null) return {};
+  if (!source || typeof source !== 'object' || Array.isArray(source)) throw Object.assign(new Error(`${label} deletion history is invalid.`), { code: 'INVALID_LEDGER' });
+  const keys = Object.keys(source);
+  if (keys.length > MAX_LEDGER_TOMBSTONES) throw Object.assign(new Error(`${label} deletion history is too large.`), { code: 'INVALID_LEDGER' });
+  const normalized = {};
+  keys.forEach((key) => {
+    const id = String(cleanLedgerId(key, label)); const item = source[key];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw Object.assign(new Error(`${label} deletion history is invalid.`), { code: 'INVALID_LEDGER' });
+    normalized[id] = { deletedAt: cleanLedgerTimestamp(item.deletedAt, now, `${label} deletion`, allowExistingFuture), deletedBy: String(item.deletedBy || '').slice(0, 128) || null };
+  });
+  return normalized;
+}
+function normalizeLedger(source, now, allowExistingFuture) {
+  if (!source || typeof source !== 'object' || Array.isArray(source)) throw Object.assign(new Error('Ledger data is required.'), { code: 'INVALID_LEDGER' });
+  let serialized = '';
+  try { serialized = JSON.stringify(source); } catch (_) {}
+  if (!serialized || Buffer.byteLength(serialized, 'utf8') > 200_000) throw Object.assign(new Error('Ledger is too large.'), { code: 'PAYLOAD_TOO_LARGE' });
+  const sourceMembers = Array.isArray(source.members) ? source.members : []; const sourceExpenses = Array.isArray(source.expenses) ? source.expenses : [];
+  if (sourceMembers.length > MAX_LEDGER_MEMBERS || sourceExpenses.length > MAX_LEDGER_EXPENSES) throw Object.assign(new Error('Ledger contains too many records.'), { code: 'INVALID_LEDGER' });
+  const memberIds = new Set();
+  const members = sourceMembers.map((raw, index) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Object.assign(new Error('Ledger member is invalid.'), { code: 'INVALID_LEDGER' });
+    const id = cleanLedgerId(raw.id, 'Member'); const key = String(id); const name = String(raw.name || '').trim().slice(0, 60);
+    if (!name || memberIds.has(key)) throw Object.assign(new Error('Ledger members need unique identifiers and names.'), { code: 'INVALID_LEDGER' });
+    memberIds.add(key);
+    const color = /^#[0-9a-f]{6}$/i.test(String(raw.color || '')) ? String(raw.color).toUpperCase() : LEDGER_COLORS[index % LEDGER_COLORS.length];
+    return { id, ...(raw.uid ? { uid: String(raw.uid).slice(0, 128) } : {}), name, color, createdAt: cleanLedgerTimestamp(raw.createdAt, now, 'Member creation', allowExistingFuture), updatedAt: cleanLedgerTimestamp(raw.updatedAt || raw.createdAt, now, 'Member update', allowExistingFuture), updatedBy: String(raw.updatedBy || '').slice(0, 128) || null };
+  });
+  const expenseIds = new Set();
+  const expenses = sourceExpenses.map((raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Object.assign(new Error('Ledger expense is invalid.'), { code: 'INVALID_LEDGER' });
+    const id = cleanLedgerId(raw.id, 'Expense'); const key = String(id); const desc = String(raw.desc || '').trim().slice(0, 100); const amountCents = Number(raw.amountCents);
+    if (!desc || expenseIds.has(key) || !Number.isSafeInteger(amountCents) || amountCents < 1 || amountCents > 1_000_000_000_000) throw Object.assign(new Error('Ledger expense is invalid.'), { code: 'INVALID_LEDGER' });
+    expenseIds.add(key);
+    const payerId = cleanLedgerId(raw.payerId, 'Payer'); const splitIds = [];
+    if (!Array.isArray(raw.splitIds) || !raw.splitIds.length) throw Object.assign(new Error('Choose at least one person to share each expense.'), { code: 'INVALID_LEDGER' });
+    raw.splitIds.forEach((value) => { const cleaned = cleanLedgerId(value, 'Split member'); if (!splitIds.some(current => String(current) === String(cleaned))) splitIds.push(cleaned); });
+    return { id, desc, amountCents, payerId, splitIds, createdAt: cleanLedgerTimestamp(raw.createdAt, now, 'Expense creation', allowExistingFuture), updatedAt: cleanLedgerTimestamp(raw.updatedAt || raw.createdAt, now, 'Expense update', allowExistingFuture), updatedBy: String(raw.updatedBy || '').slice(0, 128) || null };
+  });
+  const validMembers = new Set(members.map(member => String(member.id)));
+  expenses.forEach((expense) => { if (!validMembers.has(String(expense.payerId)) || expense.splitIds.some(id => !validMembers.has(String(id)))) throw Object.assign(new Error('An expense references a removed member.'), { code: 'INVALID_LEDGER' }); });
+  return { name: String(source.name || '').trim().slice(0, 60), nameUpdatedAt: cleanLedgerTimestamp(source.nameUpdatedAt, now, 'Ledger name update', allowExistingFuture), members, expenses, memberTombstones: normalizeLedgerTombstones(source.memberTombstones, now, 'Member', allowExistingFuture), expenseTombstones: normalizeLedgerTombstones(source.expenseTombstones, now, 'Expense', allowExistingFuture), nextMemberId: Math.max(1, Math.floor(Number(source.nextMemberId) || 1)), nextExpenseId: Math.max(1, Math.floor(Number(source.nextExpenseId) || 1)), revision: cleanLedgerTimestamp(source.revision, now, 'Ledger revision', allowExistingFuture), updatedAt: cleanLedgerTimestamp(source.updatedAt, now, 'Ledger update', allowExistingFuture), updatedBy: String(source.updatedBy || '').slice(0, 128) || null };
+}
+function ledgerItemVersion(item) { return Number(item && (item.updatedAt || item.createdAt) || 0); }
+function pickNewerLedgerItem(first, second) {
+  if (!first) return second ? cloneJson(second) : null; if (!second) return cloneJson(first);
+  const firstVersion = ledgerItemVersion(first); const secondVersion = ledgerItemVersion(second);
+  if (firstVersion !== secondVersion) return cloneJson(firstVersion > secondVersion ? first : second);
+  return cloneJson(JSON.stringify(first) >= JSON.stringify(second) ? first : second);
+}
+function mergeTombstones(first, second) {
+  const merged = {};
+  [first || {}, second || {}].forEach(source => Object.keys(source).forEach((id) => {
+    const incoming = source[id] || {}; const current = merged[id]; const incomingAt = Number(incoming.deletedAt || 0); const currentAt = Number(current && current.deletedAt || 0);
+    if (!current || incomingAt > currentAt || (incomingAt === currentAt && JSON.stringify(incoming) > JSON.stringify(current))) merged[id] = cloneJson(incoming);
+  }));
+  return merged;
+}
+function mergeLedgerItems(incomingItems, currentItems, tombstones) {
+  const byId = {}; const order = [];
+  [currentItems || [], incomingItems || []].forEach(items => items.forEach((item) => { const key = String(item.id); if (!order.includes(key)) order.push(key); byId[key] = pickNewerLedgerItem(byId[key], item); }));
+  return order.map(key => byId[key]).filter((item) => { const tombstone = tombstones[String(item.id)]; return !tombstone || Number(tombstone.deletedAt || 0) < ledgerItemVersion(item); });
+}
+function mergeLedgers(incoming, current) {
+  incoming = incoming || {}; current = current || {};
+  const memberTombstones = mergeTombstones(incoming.memberTombstones, current.memberTombstones); const expenseTombstones = mergeTombstones(incoming.expenseTombstones, current.expenseTombstones);
+  const incomingNameAt = Number(incoming.nameUpdatedAt || 0); const currentNameAt = Number(current.nameUpdatedAt || 0);
+  return { name: incomingNameAt > currentNameAt ? incoming.name : current.name || incoming.name || '', nameUpdatedAt: Math.max(incomingNameAt, currentNameAt), members: mergeLedgerItems(incoming.members, current.members, memberTombstones), expenses: mergeLedgerItems(incoming.expenses, current.expenses, expenseTombstones), memberTombstones, expenseTombstones, nextMemberId: Math.max(Number(incoming.nextMemberId || 1), Number(current.nextMemberId || 1)), nextExpenseId: Math.max(Number(incoming.nextExpenseId || 1), Number(current.nextExpenseId || 1)), revision: Math.max(Number(incoming.revision || 0), Number(current.revision || 0)), updatedAt: Math.max(Number(incoming.updatedAt || 0), Number(current.updatedAt || 0)), updatedBy: Number(incoming.updatedAt || 0) >= Number(current.updatedAt || 0) ? incoming.updatedBy || null : current.updatedBy || null };
+}
+
+function validLedgerUid(value) { return typeof value === 'string' && value.trim().length > 0 && value.length <= 128; }
+function membershipName(member) { return String(member && (member.display_name || member.name) || '').trim().slice(0, 60); }
+function reconcileLedgerMemberships(ledger, memberships, now, actorUid) {
+  const result = cloneJson(ledger || {});
+  result.members = Array.isArray(result.members) ? result.members : [];
+  result.memberTombstones = Object.assign({}, result.memberTombstones || {});
+  (Array.isArray(memberships) ? memberships : []).forEach((membership, index) => {
+    const uid = String(membership && membership.uid || '').trim(); const name = membershipName(membership);
+    if (!validLedgerUid(uid) || !name) return;
+    let member = result.members.find(item => item && item.uid === uid);
+    if (!member) member = result.members.find(item => item && !item.uid && item.name === name);
+    if (member) {
+      const id = String(member.id); delete result.memberTombstones[id];
+      if (member.uid !== uid || member.name !== name) {
+        const stamp = Math.max(Number(now) || 0, ledgerItemVersion(member)) + 1;
+        member.uid = uid; member.name = name; member.updatedAt = stamp; member.updatedBy = String(actorUid || uid);
+      }
+      return;
+    }
+    const stamp = Math.max(Number(now) || 0, Number(result.updatedAt || 0), Number(result.revision || 0)) + 1;
+    result.members.push({ id: `member-${crypto.randomUUID()}`, uid, name, color: LEDGER_COLORS[index % LEDGER_COLORS.length], createdAt: stamp, updatedAt: stamp, updatedBy: String(actorUid || uid) });
+  });
+  result.nextMemberId = Math.max(Number(result.nextMemberId || 1), result.members.length + 1);
+  return result;
+}
+function enforceTrustedLedgerMemberUids(ledger, currentLedger, memberships) {
+  const trustedById = new Map(); const protectedById = new Map();
+  const currentMembers = Array.isArray(currentLedger && currentLedger.members) ? currentLedger.members : [];
+  const currentById = new Map(currentMembers.filter(member => member && member.id != null).map(member => [String(member.id), member]));
+  currentMembers.forEach((member) => {
+    if (!member || !validLedgerUid(member.uid)) return;
+    trustedById.set(String(member.id), member.uid); protectedById.set(String(member.id), cloneJson(member));
+  });
+  (Array.isArray(memberships) ? memberships : []).forEach((membership) => {
+    const uid = String(membership && membership.uid || '').trim(); const name = membershipName(membership);
+    if (!validLedgerUid(uid)) return;
+    const currentMember = currentMembers.find(member => member && (member.uid === uid || !member.uid && member.name === name));
+    if (!currentMember) return;
+    const id = String(currentMember.id); trustedById.set(id, uid);
+    if (!protectedById.has(id)) protectedById.set(id, Object.assign({}, cloneJson(currentMember), { uid }));
+  });
+  const protectedTombstones = Object.assign({}, ledger && ledger.memberTombstones || {});
+  protectedById.forEach((_, id) => { delete protectedTombstones[id]; });
+  const seen = new Set();
+  const members = (Array.isArray(ledger && ledger.members) ? ledger.members : []).map((member) => {
+    const id = String(member.id); seen.add(id);
+    if (protectedById.has(id)) return cloneJson(protectedById.get(id));
+    const sanitized = Object.assign({}, member); delete sanitized.uid;
+    if (trustedById.has(id)) sanitized.uid = trustedById.get(id);
+    return sanitized;
+  });
+  protectedById.forEach((member, id) => { if (!seen.has(id)) members.push(cloneJson(member)); });
+  return Object.assign({}, ledger, { members, memberTombstones: protectedTombstones });
+}
+function validateLedgerReferences(ledger) {
+  const memberIds = new Set((ledger.members || []).map(member => String(member.id)));
+  (ledger.expenses || []).forEach((expense) => {
+    if (!memberIds.has(String(expense.payerId)) || (expense.splitIds || []).some(id => !memberIds.has(String(id)))) {
+      throw Object.assign(new Error('An expense references a removed member.'), { code: 'INVALID_LEDGER' });
+    }
+  });
+  return ledger;
+}
+
+async function persistTrustedLedgerMembers(initialRow, memberships, actorUid) {
+  let row = initialRow;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const now = Date.now(); const state = Object.assign({}, row.state || {});
+    const current = normalizeLedger(state.ledger || baseState(row.code, 'ledger', row.name).ledger, now, true);
+    const reconciled = normalizeLedger(reconcileLedgerMemberships(current, memberships, now, actorUid), now, true);
+    validateLedgerReferences(reconciled);
+    if (JSON.stringify(reconciled) === JSON.stringify(current)) return row;
+    const stamp = Math.max(now, Number(current.revision || 0), Number(current.updatedAt || 0)) + 1;
+    reconciled.revision = stamp; reconciled.updatedAt = stamp; reconciled.updatedBy = actorUid;
+    state.ledger = reconciled; state.name = reconciled.name || state.name;
+    try { return await updateRoom(row, state, Number(row.revision || 0) + 1); }
+    catch (error) {
+      if (error.code !== 'REVISION_CONFLICT' || attempt === 3) throw error;
+      row = await getRoom(row.id); if (!row || row.status !== 'active') throw Object.assign(new Error('Room not found or already closed.'), { code: 'ROOM_NOT_FOUND' });
+    }
+  }
+  return row;
+}
+
 function replaceOwnedMeetupPoints(existingPoints, ownerUid, ownerName, requestedPoints) {
   const existing = Array.isArray(existingPoints) ? existingPoints : [];
   const requested = Array.isArray(requestedPoints) ? requestedPoints : [];
@@ -208,6 +387,10 @@ async function execute(req, action, payload, user) {
     for (let attempt = 0; attempt < 4; attempt += 1) { code = randomCode(); existing = await getByCode(code); if (!existing) break; }
     if (existing) throw Object.assign(new Error('Could not allocate a room code. Try again.'), { code: 'ROOM_CREATE_FAILED' });
     const id = roomId(); const state = baseState(code, type, payload.room && payload.room.name || `${name}'s ${type === 'ledger' ? 'ledger' : 'meetup'}`, payload.clientRequestId);
+    if (type === 'ledger') {
+      const now = Date.now(); state.ledger = reconcileLedgerMemberships(state.ledger, [{ uid: user.uid, display_name: name, role: 'owner' }], now, user.uid);
+      state.ledger.nameUpdatedAt = now; state.ledger.revision = now; state.ledger.updatedAt = now; state.ledger.updatedBy = user.uid;
+    }
     const requestId = String(payload.clientRequestId || '').trim();
     if (requestId) {
       const previousRows = await supabaseRequest('GET', `/rest/v1/rooms?owner_uid=eq.${encodeURIComponent(user.uid)}&client_request_id=eq.${encodeURIComponent(requestId)}&select=*`);
@@ -252,7 +435,9 @@ async function execute(req, action, payload, user) {
         : await supabaseRequest('POST', '/rest/v1/room_memberships', { room_id: row.id, uid: user.uid, display_name: name, role: 'member', membership_epoch: epoch(), active: true });
       member = Array.isArray(rows) && rows[0];
     }
-    return publicData(row, member, await getMembers(row.id));
+    const activeMembers = await getMembers(row.id);
+    const currentRow = row.tool_type === 'ledger' ? await persistTrustedLedgerMembers(row, activeMembers, user.uid) : row;
+    return publicData(currentRow, member, activeMembers);
   }
   if (action === 'listMyRooms') {
     const memberships = await supabaseRequest('GET', `/rest/v1/room_memberships?uid=eq.${encodeURIComponent(user.uid)}&active=eq.true&select=*`);
@@ -308,10 +493,16 @@ async function execute(req, action, payload, user) {
     if (member.role !== 'owner') throw Object.assign(new Error('Only the room owner can reopen a place choice.'), { code: 'OWNER_REQUIRED' });
     const meetup = Object.assign({}, state.meetup || {}); const current = Object.assign({}, meetup.decision || {}); current.state = 'open'; current.confirmedCandidateId = ''; current.revision = Number(current.revision || 0) + 1; meetup.decision = current; state.meetup = meetup;
   } else if (action === 'syncLedger') {
-    if (!payload.ledger || typeof payload.ledger !== 'object') throw Object.assign(new Error('Ledger data is required.'), { code: 'INVALID_LEDGER' });
-    const ledger = JSON.parse(JSON.stringify(payload.ledger));
-    if (JSON.stringify(ledger).length > 200_000) throw Object.assign(new Error('Ledger is too large.'), { code: 'PAYLOAD_TOO_LARGE' });
-    ledger.updatedBy = user.uid; ledger.updatedAt = Date.now(); ledger.revision = Number(ledger.revision || 0) + 1; state.ledger = ledger; state.name = ledger.name || state.name;
+    if (row.tool_type !== 'ledger') throw Object.assign(new Error('Shared ledgers are only available in ledger rooms.'), { code: 'WRONG_ROOM_TYPE' });
+    const now = Date.now(); const incoming = normalizeLedger(payload.ledger, now, false);
+    const stored = normalizeLedger(state.ledger || baseState(row.code, 'ledger', row.name).ledger, now, true);
+    const current = normalizeLedger(reconcileLedgerMemberships(stored, members, now, user.uid), now, true);
+    const mergedUntrusted = mergeLedgers(incoming, current);
+    const protectedLedger = enforceTrustedLedgerMemberUids(mergedUntrusted, current, members);
+    const merged = normalizeLedger(reconcileLedgerMemberships(protectedLedger, members, now, user.uid), now, true);
+    validateLedgerReferences(merged);
+    const stamp = Math.max(now, Number(current.revision || 0), Number(current.updatedAt || 0)) + 1;
+    merged.updatedBy = user.uid; merged.updatedAt = stamp; merged.revision = stamp; state.ledger = merged; state.name = merged.name || state.name;
   } else throw Object.assign(new Error('Unsupported room action.'), { code: 'ACTION_NOT_ALLOWED' });
   const updated = await updateRoom(row, state, Number(row.revision || 0) + 1);
   return action === 'syncLedger' ? { ledger: updated.state.ledger, ...publicData(updated, member, members) } : publicData(updated, member, members);
@@ -331,4 +522,4 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-module.exports._test = { execute, authenticate, baseState, publicData, replaceOwnedMeetupPoints };
+module.exports._test = { execute, authenticate, baseState, publicData, replaceOwnedMeetupPoints, normalizeLedger, mergeLedgers, reconcileLedgerMemberships, enforceTrustedLedgerMemberUids, validateLedgerReferences };

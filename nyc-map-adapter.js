@@ -13,6 +13,26 @@
   function createMap(id,center){var map=L.map(id,{scrollWheelZoom:false}).setView([center.lat,center.lng],12);L.tileLayer(CONFIG.tileUrl,{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);return map;}
   function addPoints(map,points,center){var b=[];points.forEach(function(p,i){L.marker([p.lat,p.lng]).addTo(map).bindPopup('Starting point '+String.fromCharCode(65+i));b.push([p.lat,p.lng]);});L.circleMarker([center.lat,center.lng],{radius:10,color:'#0f3d36',fillColor:'#b8842a',fillOpacity:1,weight:3}).addTo(map).bindPopup('Fair midpoint');b.push([center.lat,center.lng]);map.fitBounds(b,{padding:[28,28]});}
   function miles(a,b,c,d){var r=3958.8,x=(c-a)*Math.PI/180,y=(d-b)*Math.PI/180,h=Math.sin(x/2)**2+Math.cos(a*Math.PI/180)*Math.cos(c*Math.PI/180)*Math.sin(y/2)**2;return 2*r*Math.asin(Math.sqrt(h));}
-  async function nearby(lat,lng){if(!isFinite(Number(lat))||!isFinite(Number(lng)))return [];var controller=new AbortController(),timer=setTimeout(function(){controller.abort();},12000);try{var r=await fetch(CONFIG.nearby,{method:'POST',headers:{'content-type':'application/json',Accept:'application/json'},body:JSON.stringify({lat:Number(lat),lng:Number(lng),radius:1400}),signal:controller.signal});if(!r.ok)throw Error();var d=await r.json();return (d.elements||[]).map(function(e){var p=e.center||e,tags=e.tags||{};return {name:tags.name,type:tags.amenity||tags.shop||'place',lat:Number(p.lat),lng:Number(p.lon),distance:miles(lat,lng,p.lat,p.lon).toFixed(1)};}).filter(function(p){return p.name&&isFinite(p.lat)&&isFinite(p.lng);}).sort(function(a,b){return +a.distance- +b.distance;});}catch(e){return [];}finally{clearTimeout(timer);}}
+  function clean(value,max){return String(value==null?'':value).replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,max||240);}
+  function safeHttpUrl(value){try{var url=new URL(clean(value,1024));return url.protocol==='https:'||url.protocol==='http:'?url.href:'';}catch(e){return '';}}
+  function mapUrl(lat,lng){return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(lat+','+lng);}
+  function normalizeNearbyElement(e,originLat,originLng){
+    var p=e.center||e,tags=e.tags||{},lat=Number(p.lat),rawLng=p.lng!=null?p.lng:p.lon,lng=Number(rawLng);
+    var name=clean(e.name||tags.name,160);if(!name||!isFinite(lat)||!isFinite(lng))return null;
+    var category=clean(e.category||e.placeType||tags.amenity||tags.shop||tags.tourism||tags.leisure,80)||'place';
+    var address=clean(e.address||tags.address||tags['addr:full']||[tags['addr:housenumber'],tags['addr:street'],tags['addr:city']].filter(Boolean).join(' '),300)||'New York City';
+    var distanceMiles=miles(Number(originLat),Number(originLng),lat,lng),rating=Number(e.rating!=null?e.rating:tags.rating);
+    if(!isFinite(rating)||rating<0||rating>5)rating=null;
+    return {
+      id:clean(e.id,100)||'nyc-'+lat.toFixed(6)+'-'+lng.toFixed(6)+'-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,32),
+      name:name,address:address,category:category,type:category,lat:lat,lng:lng,
+      distance:distanceMiles.toFixed(1),distanceMeters:Math.round(distanceMiles*1609.344),
+      phone:clean(e.phone||tags.phone||tags['contact:phone'],80),rating:rating,
+      price:clean(e.price||tags.price||tags.fee,40),website:safeHttpUrl(e.website||tags.website||tags['contact:website']),
+      openingHours:clean(e.openingHours||tags.opening_hours,160),cuisine:clean(e.cuisine||tags.cuisine,120),
+      mapsUrl:mapUrl(lat,lng)
+    };
+  }
+  async function nearby(lat,lng){if(!isFinite(Number(lat))||!isFinite(Number(lng)))return [];var controller=new AbortController(),timer=setTimeout(function(){controller.abort();},12000);try{var r=await fetch(CONFIG.nearby,{method:'POST',headers:{'content-type':'application/json',Accept:'application/json'},body:JSON.stringify({lat:Number(lat),lng:Number(lng),radius:1400}),signal:controller.signal});if(!r.ok)throw Error();var d=await r.json(),seenIds={},seenPlaces={};return (d.elements||[]).map(function(e){return normalizeNearbyElement(e,Number(lat),Number(lng));}).filter(Boolean).sort(function(a,b){return a.distanceMeters-b.distanceMeters;}).filter(function(p){var key=p.name.toLowerCase().replace(/\s+/g,' ')+'|'+p.lat.toFixed(4)+'|'+p.lng.toFixed(4);if(seenIds[p.id]||seenPlaces[key])return false;seenIds[p.id]=true;seenPlaces[key]=true;return true;}).slice(0,18);}catch(e){return [];}finally{clearTimeout(timer);}}
   global.MidlaneNYCMap={CONFIG:CONFIG,autocomplete:autocomplete,geocode:geocode,locate:locate,reverse:reverse,midpoint:midpoint,createMap:createMap,addPoints:addPoints,nearby:nearby};
 })(window);

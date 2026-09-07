@@ -29,12 +29,12 @@ assert(/await syncSelected\(\{lat:p\.lat,lng:p\.lng,label:input\.value\}\)/.test
 assert(/setInterval\(refreshVisibleRoom,2500\)/.test(html),'visible shared rooms must refresh promptly');
 assert(/refreshSeq:\{midpoint:0,ledger:0\}/.test(html)&&/sequence!==app\.refreshSeq\[type\]/.test(html),'stale room refresh responses must not overwrite newer state');
 assert(/function roomFingerprint\(room\)/.test(html)&&/if\(!changed\)return/.test(html),'unchanged polling responses must not rebuild interactive controls');
-assert(/ledgerDirty:false/.test(html)&&/if\(app\.rooms\.ledger&&app\.cloudLedger\)\{app\.ledgerDirty=true;syncSharedLedger\(\)\}/.test(html)&&/type==='ledger'&&app\.ledgerDirty/.test(html),'pending shared-ledger edits must be protected from polling overwrites');
+assert(/ledgerSyncs:\{\}/.test(html)&&/sync\.pendingPayload=serializeTrip\(\)/.test(html)&&/const session=sync\.session,payload=sync\.pendingPayload,mutation=sync\.mutation/.test(html)&&/sync&&\(sync\.dirty\|\|sync\.inFlight\)/.test(html),'pending shared-ledger edits must be isolated by room and protected from polling overwrites');
 assert(/revision: Number\(row\.revision \|\| 0\)/.test(fs.readFileSync(path.join(root,'api','rooms','action.js'),'utf8')),'room responses must expose the server revision');
 assert(/id="recalculate"[^>]*>Recalculate<\/button><\/div>\s*<div id="decision-card"/.test(html),'shared decision controls must stay visible without a local midpoint calculation');
 assert(/en-US/.test(html)&&/currency:'USD'/.test(html),'USD/en-US formatting missing'); assert(/function loadNames\(\)/.test(html)&&/return \[\]/.test(html),'spinner must default empty');
 for(const needle of ['Find the middle.','Compare fair subway and taxi arrivals','Add another starting point','id="wheel"','id="save-expense"','data-edit','id="home-join"','id="food-card"','data-route-mode="subway"','data-route-mode="taxi"','joinAny(inviteCode,rememberedName'])assert(html.includes(needle),'missing UI element: '+needle);
-for(const needle of ['spinning:false','winnerName=app.names[winner]','resetExpense();t.expenses.splice','Number.isSafeInteger(cents)','function loadTrip()'])assert(html.includes(needle),'missing regression guard: '+needle);
+for(const needle of ['spinning:false','winnerName=app.names[winner]','t.expenseTombstones[id]','Number.isSafeInteger(cents)','function loadTrip()'])assert(html.includes(needle),'missing regression guard: '+needle);
 assert(/1609\.344/.test(html),'shared decision candidates must convert miles to meters before publishing');
 assert(/isMall\s*:\s*(?:Boolean\(|!!)/.test(html),'shared decision candidates must publish an explicit isMall boolean');
 assert(/isDrink\s*:\s*(?:Boolean\(|!!)/.test(html),'shared decision candidates must publish an explicit isDrink boolean');
@@ -68,9 +68,47 @@ assert.throws(()=>replaceOwnedMeetupPoints([], 'owner-1', 'Owner', [
   {pointId:'duplicate',address:'First',lat:40.7,lng:-74},
   {pointId:'duplicate',address:'Second',lat:40.71,lng:-74.01}
 ]),/point|duplicate/i,'duplicate point IDs must be rejected before they can collapse UI rows');
+/* Shared ledger writes are merge operations, not last-write-wins snapshots. Two
+   browsers starting from the same revision must both keep their new expense. */
+const mergeLedgers=roomAction._test.mergeLedgers;
+assert.strictEqual(typeof mergeLedgers,'function','room gateway must expose the ledger merge seam');
+const ledgerBase={name:'NYC Weekend',nameUpdatedAt:100,members:[
+  {id:'member-owner',name:'Owner',createdAt:100,updatedAt:100,updatedBy:'owner-uid'},
+  {id:'member-guest',name:'Guest',createdAt:100,updatedAt:100,updatedBy:'guest-uid'}
+],expenses:[],memberTombstones:{},expenseTombstones:{},nextMemberId:1,nextExpenseId:1,revision:100,updatedAt:100,updatedBy:'owner-uid'};
+const ownerWrite={...ledgerBase,expenses:[{id:'expense-owner',desc:'Dinner',amountCents:2400,payerId:'member-owner',splitIds:['member-owner','member-guest'],createdAt:200,updatedAt:200,updatedBy:'owner-uid'}],revision:200,updatedAt:200};
+const guestStaleWrite={...ledgerBase,expenses:[{id:'expense-guest',desc:'Taxi',amountCents:1800,payerId:'member-guest',splitIds:['member-guest'],createdAt:210,updatedAt:210,updatedBy:'guest-uid'}],revision:210,updatedAt:210};
+const concurrentLedger=mergeLedgers(guestStaleWrite,ownerWrite);
+assert.deepStrictEqual(concurrentLedger.expenses.map(expense=>expense.id),['expense-owner','expense-guest'],'two concurrent expense additions must both survive');
+assert.deepStrictEqual(concurrentLedger.expenses.find(expense=>expense.id==='expense-guest').splitIds,['member-guest'],'an expense must keep its explicitly selected split members');
+const deletedLedger=mergeLedgers({...ledgerBase,expenseTombstones:{'expense-owner':{deletedAt:300,deletedBy:'guest-uid'}},updatedAt:300},concurrentLedger);
+assert(!deletedLedger.expenses.some(expense=>expense.id==='expense-owner'),'a newer tombstone must prevent a stale client from restoring a deleted expense');
+assert(deletedLedger.expenses.some(expense=>expense.id==='expense-guest'),'deleting one expense must preserve concurrent expenses');
+const reconcileLedgerMemberships=roomAction._test.reconcileLedgerMemberships,enforceTrustedLedgerMemberUids=roomAction._test.enforceTrustedLedgerMemberUids,validateLedgerReferences=roomAction._test.validateLedgerReferences;
+assert.strictEqual(typeof reconcileLedgerMemberships,'function','ledger rooms must expose their trusted membership reconciliation seam');
+const activeMemberships=[
+  {uid:'owner-uid',display_name:'Owner',role:'owner'},
+  {uid:'guest-uid',display_name:'Guest',role:'member'}
+];
+const membershipLedger=reconcileLedgerMemberships({...ledgerBase,members:[],expenses:[]},activeMemberships,400,'owner-uid');
+assert.deepStrictEqual(new Set(membershipLedger.members.map(member=>member.uid)),new Set(['owner-uid','guest-uid']),'create/join membership rows must automatically become ledger members');
+const ownerLedgerMember=membershipLedger.members.find(member=>member.uid==='owner-uid');
+const forgedLedger=mergeLedgers({...membershipLedger,members:membershipLedger.members.map(member=>member.uid==='owner-uid'?{...member,name:'Forged Owner',uid:'attacker-uid',updatedAt:500}:member),memberTombstones:{[ownerLedgerMember.id]:{deletedAt:501,deletedBy:'attacker-uid'}}},membershipLedger);
+const protectedLedger=enforceTrustedLedgerMemberUids(forgedLedger,membershipLedger,activeMemberships);
+assert.equal(protectedLedger.members.find(member=>member.uid==='owner-uid').name,'Owner','whole-ledger snapshots must not rename a room-backed identity');
+assert(!Object.hasOwn(protectedLedger.memberTombstones,ownerLedgerMember.id),'whole-ledger snapshots must not tombstone a room-backed identity');
+assert(!protectedLedger.members.some(member=>member.uid==='attacker-uid'),'clients must not forge another authentication uid');
+assert.throws(()=>validateLedgerReferences({...membershipLedger,expenses:[{id:'bad',desc:'Bad',amountCents:100,payerId:'missing',splitIds:[ownerLedgerMember.id]}]}),/removed member/i,'merged ledgers must reject dangling payer/split references');
+const actionSource=fs.readFileSync(path.join(root,'api','rooms','action.js'),'utf8');
+assert(/action === 'syncLedger'[\s\S]{0,240}row\.tool_type !== 'ledger'/.test(actionSource),'syncLedger must reject non-ledger rooms before accepting a payload');
+assert(/id="expense-splits"/.test(html)&&/data-split-member/.test(html),'ledger UI must let users choose who shares each expense');
+assert(/MidlaneNYCRoom\.list\(\)/.test(html),'Trips must load every active room from listMyRooms');
+assert(/data-room-doc/.test(html),'Trips room actions must be keyed by docId so multiple ledgers remain distinct');
 new vm.Script(adapter); new vm.Script(roomAdapter); new vm.Script(routeAdapter); new vm.Script(read('nyc-core.js')); const inline=html.match(/<script>\s*addEventListener\('DOMContentLoaded',[\s\S]*?<\/script>/);assert(inline,'inline app script missing');new vm.Script(inline[0].replace(/^<script>\s*/,'').replace(/<\/script>$/,''));
 const shares=core.splitCents(1001,['A','B','C']);assert.deepStrictEqual(shares.map(x=>x.cents),[334,334,333]);assert.strictEqual(shares.reduce((s,x)=>s+x.cents,0),1001);
 const lines=core.settlement(['A','B','C'],[{payer:'A',cents:1001,splitMembers:['A','B','C']}]);assert.strictEqual(lines.reduce((s,x)=>s+x.cents,0),667);assert.deepStrictEqual(lines.map(x=>x.cents),[334,333]);
+const duplicateNames=core.settlement(['member-alex-1','member-alex-2'],[{payer:'member-alex-1',cents:1000,splitMembers:['member-alex-1','member-alex-2']}]);assert.deepStrictEqual(duplicateNames,[{from:'member-alex-2',to:'member-alex-1',cents:500}],'settlement must use stable member IDs so two people with the same display name stay distinct');
+assert(/const memberIds=t\.members\.map\(member=>String\(member\.id\)\)/.test(html)&&/memberById\[item\.from\]/.test(html),'ledger rendering must calculate by member ID and map to display names only at the edge');
 assert.strictEqual(core.targetRotation(0,2,0,5)%360,270);assert.strictEqual(core.targetRotation(1,2,0,5)%360,90);assert.strictEqual(core.targetRotation(2,3,725,5)%360,60);
 assert.deepStrictEqual(core.routeStats([{minutes:12},null,{minutes:'18'},undefined]),{average:15,worst:18,spread:6,score:21.24});
 assert(Number.isFinite(core.scoreCandidate({taxi:[null,{minutes:20}],subway:[{minutes:16}]},'balanced').score),'route ranking tolerates unavailable provider results');

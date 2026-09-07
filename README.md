@@ -30,14 +30,20 @@ Open `http://localhost:8080`.
   planning price range; they are not Uber/Lyft quotes.
 - A shared midpoint room or shared ledger can be created with a room code.
   Other devices can join with that code, and the shared room state is refreshed
-  periodically through the CloudBase `roomGateway` service.
+  periodically through the Supabase-backed room gateway.
+- Trips loads every active cloud room for the signed-in anonymous browser
+  identity. Opening a saved room restores that exact meetup or ledger by its
+  document id, so creating a second ledger does not hide the first one.
 - The Share action creates an invitation URL. If the receiving browser already
   has a saved display name, it attempts to join automatically; otherwise the
   room code is prefilled on the home screen for the user to confirm.
 - The decision spinner starts empty. Food cards are built from the latest
   nearby-place search and can be passed or saved. Ledger amounts are stored as
-  integer cents and settlement is calculated locally and, when in a room,
-  synchronized to the shared ledger.
+  integer cents. Each expense has a stable id, an explicit payer, and an
+  explicit set of people sharing it. Concurrent room edits are merged per
+  member and per expense; deletion tombstones prevent stale browsers from
+  bringing removed records back. Settlement is calculated locally from the
+  merged shared ledger.
 
 ## Route configuration
 
@@ -83,12 +89,24 @@ Run:
 
 ```powershell
 node scripts/test-nyc.cjs
+node scripts/test-ledger-ui.cjs
 ```
 
 The check covers asset packaging, branding and storage namespacing, shared-room
-create/join payloads, invitation auto-join wiring, spinner and ledger guards,
-taxi/subway scoring, route-adapter behavior, request limits, the unconfigured
-route response, static-worker routes, and JavaScript syntax.
+create/join/list payloads, invitation auto-join wiring, multi-point meetup
+state, concurrent ledger merge and tombstones, selected-member expense splits,
+multi-room Trips wiring, spinner guards, taxi/subway scoring, route-adapter
+behavior, request limits, the unconfigured route response, static-worker
+routes, and JavaScript syntax.
+
+The ledger UI check runs the real page in a local browser against an in-memory
+room service. It verifies automatic creator membership, selected-member
+splitting, two separately recoverable ledger rooms, and exact room restoration.
+
+`node scripts/test-live-all.cjs` is the production two-browser exercise. It
+creates and joins both room types, performs simultaneous ledger writes from two
+sessions, verifies selected split members and deletion propagation, creates a
+second ledger, restores the first from Trips, and then cleans up its test rooms.
 
 ## Hosted preview build
 

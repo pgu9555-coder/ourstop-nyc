@@ -35,6 +35,109 @@ function numberInRange(value, min, max) {
   return Number.isFinite(number) && number >= min && number <= max ? number : null;
 }
 
+function cleanText(value, maxLength = 240) {
+  return String(value == null ? '' : value).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLength);
+}
+
+function safeHttpUrl(value) {
+  try {
+    const url = new URL(cleanText(value, 1024));
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+function optionalNumber(value, min, max) {
+  const number = Number(value);
+  return Number.isFinite(number) && number >= min && number <= max ? number : null;
+}
+
+function haversineMeters(aLat, aLng, bLat, bLng) {
+  const radians = value => value * Math.PI / 180;
+  const latDelta = radians(bLat - aLat);
+  const lngDelta = radians(bLng - aLng);
+  const h = Math.sin(latDelta / 2) ** 2 + Math.cos(radians(aLat)) * Math.cos(radians(bLat)) * Math.sin(lngDelta / 2) ** 2;
+  return Math.round(6371000 * 2 * Math.asin(Math.sqrt(h)));
+}
+
+function structuredAddress(item) {
+  const address = item && item.address || {};
+  const street = [address.house_number, address.road || address.pedestrian].map(part => cleanText(part, 100)).filter(Boolean).join(' ');
+  const parts = [street, address.neighbourhood, address.borough, address.city || address.town || address.village]
+    .map(part => cleanText(part, 100))
+    .filter((part, index, values) => part && values.indexOf(part) === index);
+  return cleanText(parts.join(', '), 300) || cleanText(item && item.display_name, 300) || 'New York City';
+}
+
+function mapsUrl(lat, lng) {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lng}`)}`;
+}
+
+function normalizeNominatimPlace(item, originLat, originLng) {
+  const lat = Number(item && item.lat);
+  const lng = Number(item && item.lon);
+  const extra = item && item.extratags || {};
+  const name = cleanText(item && item.namedetails && item.namedetails.name || String(item && item.display_name || '').split(',')[0], 160);
+  if (!name || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  const category = cleanText(item.type || item.category, 80) || 'place';
+  const address = structuredAddress(item);
+  const phone = cleanText(extra.phone || extra['contact:phone'], 80);
+  const website = safeHttpUrl(extra.website || extra['contact:website']);
+  const openingHours = cleanText(extra.opening_hours, 160);
+  const cuisine = cleanText(extra.cuisine, 120);
+  const rating = optionalNumber(extra.rating || extra.stars, 0, 5);
+  const price = cleanText(extra.price || extra.price_range || extra.fee, 40);
+  const distance = haversineMeters(originLat, originLng, lat, lng);
+  const placeId = cleanText(item.place_id || item.osm_id, 80) || `${lat.toFixed(6)}-${lng.toFixed(6)}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}`;
+  return {
+    type: 'node',
+    id: `nominatim-${placeId}`,
+    lat,
+    lon: lng,
+    lng,
+    name,
+    address,
+    category,
+    distance,
+    distanceMeters: distance,
+    phone,
+    rating,
+    price,
+    website,
+    openingHours,
+    cuisine,
+    mapsUrl: mapsUrl(lat, lng),
+    tags: {
+      name,
+      amenity: category,
+      address,
+      phone,
+      website,
+      opening_hours: openingHours,
+      cuisine
+    }
+  };
+}
+
+function normalizeNominatimPlaces(data, originLat, originLng) {
+  const seenIds = new Set();
+  const seenLocations = new Set();
+  return (Array.isArray(data) ? data : [])
+    .slice(0, 36)
+    .map(item => normalizeNominatimPlace(item, originLat, originLng))
+    .filter(Boolean)
+    .sort((left, right) => left.distance - right.distance)
+    .filter(place => {
+      const locationKey = `${place.name.toLowerCase().replace(/\s+/g, ' ')}|${place.lat.toFixed(4)}|${place.lng.toFixed(4)}`;
+      if (seenIds.has(place.id) || seenLocations.has(locationKey)) return false;
+      seenIds.add(place.id);
+      seenLocations.add(locationKey);
+      return true;
+    })
+    .slice(0, 18);
+}
+
 async function handler(req, res) {
   if (req.method === 'OPTIONS') return send(res, 204, {});
   if (req.method !== 'POST') return send(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED', message: 'Use POST for nearby places.' });
@@ -55,7 +158,9 @@ async function handler(req, res) {
       viewbox: `${lng - lngDelta},${lat + latDelta},${lng + lngDelta},${lat - latDelta}`,
       bounded: '1',
       limit: '18',
-      namedetails: '1'
+      namedetails: '1',
+      addressdetails: '1',
+      extratags: '1'
     });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
@@ -76,16 +181,7 @@ async function handler(req, res) {
     if (text.length > MAX_UPSTREAM) return send(res, 502, { ok: false, code: 'PLACES_RESPONSE_TOO_LARGE', message: 'Nearby places response was too large.' });
     let data;
     try { data = JSON.parse(text); } catch (_) { return send(res, 502, { ok: false, code: 'PLACES_INVALID_RESPONSE', message: 'Nearby places returned invalid data.' }); }
-    const elements = (Array.isArray(data) ? data : []).slice(0, 18).map(item => ({
-      type: 'node',
-      id: `nominatim-${item.place_id}`,
-      lat: Number(item.lat),
-      lon: Number(item.lon),
-      tags: {
-        name: item.namedetails && item.namedetails.name || String(item.display_name || '').split(',')[0],
-        amenity: item.type || item.category || 'restaurant'
-      }
-    })).filter(item => item.tags.name && Number.isFinite(item.lat) && Number.isFinite(item.lon));
+    const elements = normalizeNominatimPlaces(data, lat, lng);
     return send(res, 200, { elements });
   } catch (error) {
     const code = error.code === 'REQUEST_TOO_LARGE' ? 'REQUEST_TOO_LARGE' : error.name === 'AbortError' ? 'PLACES_TIMEOUT' : error instanceof SyntaxError ? 'INVALID_JSON' : 'PLACES_SERVICE_ERROR';
@@ -95,4 +191,4 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-module.exports._test = { numberInRange, MAX_BODY, MAX_UPSTREAM };
+module.exports._test = { numberInRange, normalizeNominatimPlace, normalizeNominatimPlaces, safeHttpUrl, haversineMeters, MAX_BODY, MAX_UPSTREAM };
