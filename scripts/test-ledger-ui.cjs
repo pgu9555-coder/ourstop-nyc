@@ -104,6 +104,17 @@ async function main() {
     assert.equal(rooms[1].ledger.name, 'Second NYC Trip', 'in-flight completion must not overwrite the active room');
     await page.locator('#trip-name').fill('Second Trip Still Syncs'); await page.waitForTimeout(700);
     assert.equal(rooms[1].ledger.name, 'Second Trip Still Syncs', 'active room must remain syncable after an old room request completes');
+
+    /* If a save finishes while Trips is visible, its cached card must refresh
+       immediately instead of keeping the pre-sync snapshot until navigation. */
+    await page.locator('[data-nav="trips"]').click(); await page.locator('[data-room-doc="ledger-room-1"]').click(); await page.waitForFunction(() => document.querySelector('#trip-name')?.value === 'In-flight First Trip');
+    const tripsSyncStarted = new Promise(resolve => { announceHeldSync = resolve; }); holdNextSync = true;
+    await page.locator('#trip-name').fill('Trips Background Refresh'); await tripsSyncStarted;
+    await page.locator('[data-nav="trips"]').click(); await page.waitForFunction(() => document.querySelector('[data-room-doc="ledger-room-1"]'));
+    assert(!(await page.locator('[data-room-doc="ledger-room-1"]').textContent()).includes('Trips Background Refresh'), 'Trips should initially show the pre-sync snapshot while the request is held');
+    releaseHeldSync(); releaseHeldSync = null; announceHeldSync = null;
+    await page.waitForFunction(() => document.querySelector('[data-room-doc="ledger-room-1"]')?.textContent.includes('Trips Background Refresh'));
+    assert.equal(rooms[0].ledger.name, 'Trips Background Refresh', 'background save must update the room before refreshing Trips');
     console.log('Ledger UI checks passed.');
   } finally {
     await context.close(); await guestContext.close(); await browser.close(); await new Promise(resolve => server.close(resolve));
