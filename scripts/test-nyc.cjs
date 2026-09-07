@@ -24,6 +24,9 @@ assert(!/AMap|securityJsCode|uri\.amap/i.test(html+adapter),'Chinese map code re
 assert(/Midlane NYC/.test(html)&&/MidlaneNYCCore/.test(html)&&/MidlaneNYCMap/.test(html)&&/MidlaneNYCRoom/.test(html)&&/MidlaneNYCRoutes/.test(html),'Midlane globals missing');
 const newKeys=[...html.matchAll(/midlane_[a-z0-9_]+/g)].map(m=>m[0]); assert(newKeys.length>0&&newKeys.every(k=>k.startsWith('midlane_nyc_')),'new localStorage keys must be namespaced');
 assert(/LEGACY_KEYS/.test(html)&&/pintu_nyc_trips_v1/.test(html),'legacy local storage migration missing');
+assert(/syncSelected\(h\)/.test(html),'selecting a shared meetup address must sync it immediately');
+assert(/await syncSelected\(\{lat:p\.lat,lng:p\.lng,label:input\.value\}\)/.test(html),'using current location in a shared meetup must sync it immediately');
+assert(/setInterval\(refreshVisibleRoom,2500\)/.test(html),'visible shared rooms must refresh promptly');
 assert(/en-US/.test(html)&&/currency:'USD'/.test(html),'USD/en-US formatting missing'); assert(/function loadNames\(\)/.test(html)&&/return \[\]/.test(html),'spinner must default empty');
 for(const needle of ['Find the middle.','Compare fair subway and taxi arrivals','Add another starting point','id="wheel"','id="save-expense"','data-edit','id="home-join"','id="food-card"','data-route-mode="subway"','data-route-mode="taxi"','joinAny(inviteCode,rememberedName'])assert(html.includes(needle),'missing UI element: '+needle);
 for(const needle of ['spinning:false','winnerName=app.names[winner]','resetExpense();t.expenses.splice','Number.isSafeInteger(cents)','function loadTrip()'])assert(html.includes(needle),'missing regression guard: '+needle);
