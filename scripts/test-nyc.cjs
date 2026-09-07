@@ -28,6 +28,8 @@ assert(/syncSelected\(h\)/.test(html),'selecting a shared meetup address must sy
 assert(/await syncSelected\(\{lat:p\.lat,lng:p\.lng,label:input\.value\}\)/.test(html),'using current location in a shared meetup must sync it immediately');
 assert(/setInterval\(refreshVisibleRoom,2500\)/.test(html),'visible shared rooms must refresh promptly');
 assert(/refreshSeq:\{midpoint:0,ledger:0\}/.test(html)&&/sequence!==app\.refreshSeq\[type\]/.test(html),'stale room refresh responses must not overwrite newer state');
+assert(/function roomFingerprint\(room\)/.test(html)&&/if\(!changed\)return/.test(html),'unchanged polling responses must not rebuild interactive controls');
+assert(/revision: Number\(row\.revision \|\| 0\)/.test(fs.readFileSync(path.join(root,'api','rooms','action.js'),'utf8')),'room responses must expose the server revision');
 assert(/id="recalculate"[^>]*>Recalculate<\/button><\/div>\s*<div id="decision-card"/.test(html),'shared decision controls must stay visible without a local midpoint calculation');
 assert(/en-US/.test(html)&&/currency:'USD'/.test(html),'USD/en-US formatting missing'); assert(/function loadNames\(\)/.test(html)&&/return \[\]/.test(html),'spinner must default empty');
 for(const needle of ['Find the middle.','Compare fair subway and taxi arrivals','Add another starting point','id="wheel"','id="save-expense"','data-edit','id="home-join"','id="food-card"','data-route-mode="subway"','data-route-mode="taxi"','joinAny(inviteCode,rememberedName'])assert(html.includes(needle),'missing UI element: '+needle);

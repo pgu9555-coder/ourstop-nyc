@@ -135,7 +135,7 @@ function publicMember(member, includeEpoch) {
 }
 function publicRoom(row, members) {
   const state = row.state && typeof row.state === 'object' ? row.state : {};
-  const room = Object.assign({}, state, { id: row.id, docId: row.id, code: row.code, toolType: row.tool_type, name: row.name, members: members.map(member => publicMember(member, false)) });
+  const room = Object.assign({}, state, { id: row.id, docId: row.id, code: row.code, toolType: row.tool_type, name: row.name, revision: Number(row.revision || 0), members: members.map(member => publicMember(member, false)) });
   if (room.meetup && !Array.isArray(room.meetup.people)) room.meetup.people = [];
   return room;
 }
