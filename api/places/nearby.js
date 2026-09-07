@@ -1,6 +1,6 @@
 'use strict';
 
-const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
 const MAX_BODY = 8 * 1024;
 const MAX_UPSTREAM = 1024 * 1024;
 const DEFAULT_RADIUS = 1400;
@@ -47,19 +47,25 @@ async function handler(req, res) {
     const lng = numberInRange(payload.lng, -74.4, -73.5);
     const radius = numberInRange(payload.radius || DEFAULT_RADIUS, 100, MAX_RADIUS);
     if (lat === null || lng === null || radius === null) return send(res, 400, { ok: false, code: 'INVALID_LOCATION', message: 'Use a valid NYC location and radius.' });
-    const query = `[out:json][timeout:10];(nwr["amenity"~"cafe|restaurant|library|bar|fast_food"]["name"](around:${radius},${lat},${lng});nwr["shop"~"supermarket|mall"]["name"](around:${radius},${lat},${lng}););out center 18;`;
+    const latDelta = radius / 111320;
+    const lngDelta = radius / (111320 * Math.max(0.2, Math.cos(lat * Math.PI / 180)));
+    const params = new URLSearchParams({
+      format: 'jsonv2',
+      q: 'restaurant',
+      viewbox: `${lng - lngDelta},${lat + latDelta},${lng + lngDelta},${lat - latDelta}`,
+      bounded: '1',
+      limit: '18',
+      namedetails: '1'
+    });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
     let upstream;
     try {
-      upstream = await fetch(OVERPASS_URL, {
-        method: 'POST',
+      upstream = await fetch(`${NOMINATIM_URL}?${params}`, {
         headers: {
-          'content-type': 'application/x-www-form-urlencoded; charset=utf-8',
           accept: 'application/json',
           'user-agent': 'Midlane-NYC/1.0 (https://pintu-nyc.vercel.app)'
         },
-        body: `data=${encodeURIComponent(query)}`,
         signal: controller.signal
       });
     } finally {
@@ -70,7 +76,16 @@ async function handler(req, res) {
     if (text.length > MAX_UPSTREAM) return send(res, 502, { ok: false, code: 'PLACES_RESPONSE_TOO_LARGE', message: 'Nearby places response was too large.' });
     let data;
     try { data = JSON.parse(text); } catch (_) { return send(res, 502, { ok: false, code: 'PLACES_INVALID_RESPONSE', message: 'Nearby places returned invalid data.' }); }
-    const elements = Array.isArray(data.elements) ? data.elements.slice(0, 100) : [];
+    const elements = (Array.isArray(data) ? data : []).slice(0, 18).map(item => ({
+      type: 'node',
+      id: `nominatim-${item.place_id}`,
+      lat: Number(item.lat),
+      lon: Number(item.lon),
+      tags: {
+        name: item.namedetails && item.namedetails.name || String(item.display_name || '').split(',')[0],
+        amenity: item.type || item.category || 'restaurant'
+      }
+    })).filter(item => item.tags.name && Number.isFinite(item.lat) && Number.isFinite(item.lon));
     return send(res, 200, { elements });
   } catch (error) {
     const code = error.code === 'REQUEST_TOO_LARGE' ? 'REQUEST_TOO_LARGE' : error.name === 'AbortError' ? 'PLACES_TIMEOUT' : error instanceof SyntaxError ? 'INVALID_JSON' : 'PLACES_SERVICE_ERROR';
