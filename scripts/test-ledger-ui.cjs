@@ -29,6 +29,11 @@ async function main() {
   let holdNextSync = false;
   let releaseHeldSync = null;
   let announceHeldSync = null;
+  let failNextSync = false;
+  let offlineSync = false;
+  let syncWrites = 0;
+  let leaveActions = 0;
+  const waitForGate = (promise, label) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} did not start`)), 5000))]);
   const server = http.createServer((req, res) => {
     const asset = assets.get(new URL(req.url, 'http://localhost').pathname);
     if (!asset) { res.statusCode = 404; return res.end('Not found'); }
@@ -54,12 +59,16 @@ async function main() {
       if (!room.memberships.some(item => item.uid === uid)) room.memberships.push({ uid, display_name: payload.name, role: 'member', membership_epoch: `epoch_${uid}_123456` });
       const now = Date.now(); room.ledger = roomAction._test.normalizeLedger(roomAction._test.reconcileLedgerMemberships(room.ledger, room.memberships, now, uid), now, true); room.revision += 1; data = roomData(room, uid);
     } else if (payload.action === 'syncLedger') {
+      syncWrites += 1;
+      if (offlineSync || failNextSync) { failNextSync = false; return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'offline' }) }); }
       if (holdNextSync) {
         holdNextSync = false;
         if (announceHeldSync) announceHeldSync();
         await new Promise(resolve => { releaseHeldSync = resolve; });
       }
       const room = rooms.find(item => item.docId === payload.docId); const now = Date.now(); const incoming = roomAction._test.normalizeLedger(payload.ledger, now, false); const current = roomAction._test.normalizeLedger(room.ledger, now, true); const merged = roomAction._test.normalizeLedger(roomAction._test.mergeLedgers(incoming, current), now, true); merged.revision = Math.max(now, current.revision, current.updatedAt) + 1; merged.updatedAt = merged.revision; merged.updatedBy = uid; room.ledger = merged; room.name = merged.name || room.name; room.revision += 1; data = { ledger: structuredClone(merged), ...roomData(room, uid) };
+    } else if (payload.action === 'leave' || payload.action === 'disband') {
+      leaveActions += 1; const room = rooms.find(item => item.docId === payload.docId); data = roomData(room, uid);
     } else if (payload.action === 'getRoom') {
       const room = rooms.find(item => item.docId === payload.docId); data = roomData(room, uid);
     } else throw new Error(`Unexpected action ${payload.action}`);
@@ -129,6 +138,99 @@ async function main() {
     await page.waitForTimeout(700);
     assert.equal(rooms[0].ledger.name, 'Same Millisecond Rename', 'same-millisecond rename must beat the stored default/name version');
     assert(rooms[0].ledger.nameUpdatedAt > storedNameTimestamp, 'local ledger name timestamps must increase monotonically');
+
+    /* An old acknowledgement may only clear its own mutation. Hold request 1,
+       persist request 2, then hold request 2 as well so the durable entry can
+       be inspected between acknowledgements. Keep a second document sentinel
+       to catch implementations that remove the whole outbox key. */
+    await page.evaluate(() => localStorage.removeItem('midlane_nyc_ledger_outbox_v1'));
+    let firstMutationStarted = new Promise(resolve => { announceHeldSync = resolve; }); holdNextSync = true;
+    await page.locator('#trip-name').fill('Mutation One'); await waitForGate(firstMutationStarted, 'first held sync');
+    const firstMutation = await page.evaluate(() => Number(JSON.parse(localStorage.getItem('midlane_nyc_ledger_outbox_v1')).entries['ledger-room-1'].mutation));
+    await page.evaluate(() => { const outbox = JSON.parse(localStorage.getItem('midlane_nyc_ledger_outbox_v1')); outbox.entries['ledger-room-2'] = { version: 1, docId: 'ledger-room-2', membershipEpoch: 'sentinel-epoch', mutation: 700, pendingPayload: { name: 'sentinel' }, localTrip: { name: 'sentinel' }, dirty: true }; localStorage.setItem('midlane_nyc_ledger_outbox_v1', JSON.stringify(outbox)); });
+    let secondMutationStarted = new Promise(resolve => { announceHeldSync = resolve; }); holdNextSync = true;
+    await page.locator('#trip-name').fill('Mutation Two'); releaseHeldSync(); releaseHeldSync = null; await waitForGate(secondMutationStarted, 'second held sync'); announceHeldSync = null;
+    const pendingAfterEdit = await page.evaluate(() => JSON.parse(localStorage.getItem('midlane_nyc_ledger_outbox_v1')).entries['ledger-room-1']);
+    assert(pendingAfterEdit.mutation > firstMutation && pendingAfterEdit.pendingPayload.name === 'Mutation Two', 'new mutation must durably replace the pending payload');
+    releaseHeldSync(); releaseHeldSync = null; announceHeldSync = null;
+    await page.waitForFunction(() => document.querySelector('#ledger-sync-status')?.textContent.includes('synced'));
+    assert.equal(rooms[0].ledger.name, 'Mutation Two', 'latest mutation must reach cloud after both acknowledgements');
+    const remainingOutbox = await page.evaluate(() => JSON.parse(localStorage.getItem('midlane_nyc_ledger_outbox_v1')).entries);
+    assert.equal(remainingOutbox['ledger-room-1'], undefined, 'latest acknowledgement must clear document A');
+    assert.equal(remainingOutbox['ledger-room-2'].pendingPayload.name, 'sentinel', 'acknowledging A must preserve document B');
+    await page.evaluate(() => localStorage.removeItem('midlane_nyc_ledger_outbox_v1'));
+
+    /* A failed write must remain durable across reload and must not be
+       replaced by the older cloud snapshot. Once connectivity returns, a
+       later mutation retries and clears the matching outbox entry. */
+    const writesBeforeOffline = syncWrites;
+    offlineSync = true;
+    await page.locator('#trip-name').fill('Offline Durable Trip');
+    await page.waitForFunction(() => document.querySelector('#ledger-sync-status')?.textContent.includes('offline'));
+    assert.equal(rooms[0].ledger.name, 'Mutation Two', 'failed write must not update cloud snapshot');
+    assert(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('midlane_nyc_ledger_outbox_v1') || '{}').entries || {}).length === 1), 'failed write must persist a per-doc outbox entry');
+    await page.reload();
+    await page.waitForSelector('#home.active');
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('midlane_nyc_ledger_outbox_v1') || '{}').entries?.['ledger-room-1']?.pendingPayload?.name === 'Offline Durable Trip');
+    await page.waitForFunction(() => document.querySelector('#ledger-sync-status')?.textContent.includes('offline'));
+    assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('midlane_nyc_trips_v2'))).name, 'Offline Durable Trip', 'reload must preserve the pending local trip before cloud hydration');
+    assert.equal(rooms[0].ledger.name, 'Mutation Two', 'initial refresh must not replace the restored pending ledger');
+    offlineSync = false;
+    await page.waitForFunction(() => localStorage.getItem('midlane_nyc_ledger_outbox_v1') === null);
+    assert.equal(rooms[0].ledger.name, 'Offline Durable Trip', 'recovered mutation must reach cloud');
+    await page.locator('[data-open="ledger"]').click(); await page.waitForSelector('#ledger.active');
+    await page.waitForFunction(() => document.querySelector('#trip-name')?.value === 'Offline Durable Trip');
+    assert(syncWrites > writesBeforeOffline, 'offline flow must attempt a ledger write');
+    const writesBeforeStorageFailure = syncWrites;
+    await page.evaluate(() => { window.__storageSetItem = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key === 'midlane_nyc_ledger_outbox_v1') throw new Error('quota'); return window.__storageSetItem.call(this, key, value); }; });
+    await page.locator('#trip-name').fill('Storage Blocked Trip');
+    await page.waitForFunction(() => document.querySelector('#ledger-sync-status')?.textContent.includes('blocked'));
+    assert.equal(syncWrites, writesBeforeStorageFailure, 'storage failure must prevent network ledger write');
+    await page.evaluate(() => { Storage.prototype.setItem = window.__storageSetItem; delete window.__storageSetItem; });
+    await page.locator('#trip-name').fill('Storage Recovered Trip');
+    await page.waitForFunction(() => document.querySelector('#ledger-sync-status')?.textContent.includes('synced'));
+    assert.equal(rooms[0].ledger.name, 'Storage Recovered Trip', 'storage recovery must allow a later edit to sync');
+    let raceStarted = new Promise(resolve => { announceHeldSync = resolve; }); holdNextSync = true;
+    await page.locator('#trip-name').fill('Race Mutation One'); await waitForGate(raceStarted, 'race held sync');
+    await page.evaluate(() => { window.__storageSetItemRace = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key === 'midlane_nyc_ledger_outbox_v1') throw new Error('quota'); return window.__storageSetItemRace.call(this, key, value); }; });
+    await page.locator('#trip-name').fill('Race Mutation Two');
+    await page.waitForFunction(() => document.querySelector('#ledger-sync-status')?.textContent.includes('blocked'));
+    releaseHeldSync(); releaseHeldSync = null; announceHeldSync = null;
+    await page.waitForTimeout(300);
+    assert(await page.locator('#ledger-sync-status').textContent().then(text => text.includes('blocked')), 'old acknowledgement must not hide a newer storage block');
+    await page.evaluate(() => { Storage.prototype.setItem = window.__storageSetItemRace; delete window.__storageSetItemRace; });
+    await page.reload(); await page.waitForSelector('#home.active');
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('midlane_nyc_trips_v2')).name === 'Race Mutation Two');
+    await page.waitForFunction(() => localStorage.getItem('midlane_nyc_ledger_outbox_v1') === null);
+    assert.equal(rooms[0].ledger.name, 'Race Mutation Two', 'bootstrap must promote newer local mirror instead of replaying mutation one');
+    await page.locator('[data-open="ledger"]').click(); await page.waitForSelector('#ledger.active');
+    await page.evaluate(() => { window.__storageRemoveItem = Storage.prototype.removeItem; Storage.prototype.removeItem = function(key) { if (key === 'midlane_nyc_ledger_outbox_v1') throw new Error('quota'); return window.__storageRemoveItem.call(this, key); }; });
+    await page.locator('#trip-name').fill('Ack Clear Blocked Trip');
+    await page.waitForFunction(() => document.querySelector('#ledger-sync-status')?.textContent.includes('blocked'));
+    assert.equal(rooms[0].ledger.name, 'Ack Clear Blocked Trip', 'successful cloud ack may update cloud before local clear fails');
+    assert(await page.evaluate(() => JSON.parse(localStorage.getItem('midlane_nyc_ledger_outbox_v1')).entries['ledger-room-1'].pendingPayload.name === 'Ack Clear Blocked Trip'), 'failed ack clear must retain the outbox entry');
+    await page.evaluate(() => { Storage.prototype.removeItem = window.__storageRemoveItem; delete window.__storageRemoveItem; });
+    await page.locator('#trip-name').fill('Ack Clear Recovered Trip');
+    await page.waitForFunction(() => document.querySelector('#ledger-sync-status')?.textContent.includes('synced'));
+    assert.equal(await page.evaluate(() => localStorage.getItem('midlane_nyc_ledger_outbox_v1')), null, 'next successful ack must clear the retained outbox');
+    for (const malformed of ['{not-json', JSON.stringify({ legacy: true }), null]) {
+      await page.evaluate(value => { if (value === null) localStorage.removeItem('midlane_nyc_ledger_outbox_v1'); else localStorage.setItem('midlane_nyc_ledger_outbox_v1', value); }, malformed);
+      const writesBeforeMalformed = syncWrites;
+      await page.reload(); await page.waitForTimeout(700);
+      assert.equal(syncWrites, writesBeforeMalformed, 'malformed/legacy/absent outbox must not send a ledger write');
+    }
+    const writesBeforeEpoch = syncWrites;
+    await page.evaluate(() => { const trip = JSON.parse(localStorage.getItem('midlane_nyc_trips_v2')); localStorage.setItem('midlane_nyc_ledger_outbox_v1', JSON.stringify({ version: 1, entries: { 'ledger-room-1': { version: 1, docId: 'ledger-room-1', membershipEpoch: 'epoch-old-test', mutation: 99, pendingPayload: { name: 'Old epoch payload' }, localTrip: trip, dirty: true } } })); });
+    await page.reload(); await page.waitForSelector('#home.active');
+    await page.waitForTimeout(1500);
+    assert.equal(syncWrites, writesBeforeEpoch, 'epoch-mismatched pending payload must never be sent');
+    await page.locator('[data-open="ledger"]').click();
+    await page.waitForFunction(() => document.querySelector('#ledger-sync-status')?.textContent.includes('blocked'));
+    const leavesBeforeBlockedAttempt = leaveActions;
+    page.once('dialog', dialog => dialog.accept()); await page.locator('#ledger-leave').click(); await page.waitForTimeout(300);
+    assert.equal(leaveActions, leavesBeforeBlockedAttempt, 'blocked ledger must not leave or disband the room');
+    assert(rooms.some(room => room.docId === 'ledger-room-1'), 'blocked leave must keep the room locally joined');
+    await page.evaluate(() => localStorage.removeItem('midlane_nyc_ledger_outbox_v1'));
     console.log('Ledger UI checks passed.');
   } finally {
     await context.close(); await guestContext.close(); await browser.close(); await new Promise(resolve => server.close(resolve));
