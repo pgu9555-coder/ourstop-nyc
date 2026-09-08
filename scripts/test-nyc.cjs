@@ -71,7 +71,7 @@ assert.throws(()=>replaceOwnedMeetupPoints([], 'owner-1', 'Owner', [
 /* Room mutations use the same stale-session, point tombstone, and decision-round
    contracts as the fixed Chinese release. These helpers are also the exact
    transformations used by the public action endpoint. */
-const {validateMembershipEpoch,applyMeetupPointMutation,applyMemberLeave,normalizeDecisionCandidates,applyDecisionMutation}=roomAction._test;
+const {validateMembershipEpoch,applyMeetupPointMutation,applyMemberLeave,normalizeDecisionCandidates,applyDecisionMutation,publicData}=roomAction._test;
 assert.throws(()=>validateMembershipEpoch('', 'epoch-current'),error=>error&&error.code==='MEMBERSHIP_EPOCH_MISMATCH','a mutation without membershipEpoch must be rejected');
 assert.throws(()=>validateMembershipEpoch('epoch-old', 'epoch-current'),error=>error&&error.code==='MEMBERSHIP_EPOCH_MISMATCH','a mutation from an old room session must be rejected');
 assert.doesNotThrow(()=>validateMembershipEpoch('epoch-current','epoch-current'));
@@ -82,6 +82,13 @@ const pointDeleted=applyMeetupPointMutation(pointV1.meetup,'owner-1','Owner',poi
 assert(pointDeleted.applied&&pointDeleted.meetup.people.length===0,'an empty newer point set must be a durable deletion');
 const pointLate=applyMeetupPointMutation(pointDeleted.meetup,'owner-1','Owner',pointEpoch,[{pointId:'point-a',address:'Old Times Square',lat:40.758,lng:-73.9855}],1050);
 assert(!pointLate.applied&&pointLate.meetup.people.length===0,'a late point save must not resurrect a deleted point');
+assert.strictEqual(pointDeleted.currentPointVersion,1100,'a successful point mutation must acknowledge its stored version');
+assert.strictEqual(pointLate.currentPointVersion,1100,'a stale point mutation must acknowledge the tombstone version');
+const pointRestored=applyMeetupPointMutation(pointDeleted.meetup,'owner-1','Owner',pointEpoch,[{pointId:'point-a',address:'Current Times Square',lat:40.758,lng:-73.9855}],1101);
+assert(pointRestored.applied&&pointRestored.currentPointVersion===1101,'a newer point write after a tombstone must be applied and acknowledged');
+const pointVersionKey=require('crypto').createHash('sha256').update(`owner-1\n${pointEpoch}`).digest('hex');
+const tombstoneSnapshot=publicData({id:'room-1',code:'ABC234',tool_type:'midpoint',revision:2,state:{meetup:{people:[],pointVersions:{[pointVersionKey]:1100}}}},{uid:'owner-1',display_name:'Owner',role:'owner',membership_epoch:pointEpoch},[]);
+assert.strictEqual(tombstoneSnapshot.currentPointVersion,1100,'a public room snapshot must expose a member tombstone even with no points');
 const leaveState={meetup:{people:[{uid:'owner-1',pointId:'owner-point'},{uid:'guest-1',pointId:'guest-point'}],pointVersions:{},decision:{roundId:'round_leave_contract_1234',revision:4,state:'open',candidates:[],votes:[{uid:'owner-1',candidateId:'one',value:'want'},{uid:'guest-1',candidateId:'one',value:'ok'}],confirmedCandidateId:''}},ledger:{members:[{id:'owner-history',uid:'owner-1'},{id:'guest-history',uid:'guest-1'}],expenses:[]}};
 assert.throws(()=>applyMemberLeave(leaveState,{uid:'owner-1',role:'owner',membership_epoch:'epoch-owner'}),error=>error&&error.code==='OWNER_MUST_DISBAND','the owner must disband instead of leaving');
 const afterGuestLeave=applyMemberLeave(leaveState,{uid:'guest-1',role:'member',membership_epoch:'epoch-guest'});
@@ -146,6 +153,9 @@ assert(/requireMembership\(payload, user, false, MUTATION_ACTIONS\.has\(action\)
 assert(/DECISION_ACTIONS\.has\(action\).*executeDecisionMutation/.test(actionSource),'the public decision actions must use the guarded retrying state machine');
 assert(/applyMeetupPointMutation\(meetup, user\.uid, member\.display_name, payload\.membershipEpoch/.test(actionSource),'the public midpoint action must use monotonic point versions');
 assert(/mutationAt=app\.meetupMutationAt=Math\.max\(Date\.now\(\),app\.meetupMutationAt\+1,serverVersion\+1\)/.test(html)&&/membershipEpoch:viewer\.membershipEpoch,mutationAt,points/.test(html),'a point-sync retry must reuse one monotonic mutation timestamp');
+assert(/currentPointVersion/.test(actionSource)&&/applied:\s*false/.test(actionSource),'point actions must acknowledge stale mutations with their current version');
+assert(/STALE_POINT_MUTATION/.test(html)&&/applied===false/.test(html),'the client must surface stale point mutations instead of silently treating them as success');
+assert(/incomingRevision<currentRevision/.test(html)&&/absorbMeetupMutation/.test(html),'mutation responses must not roll the UI back when applied responses arrive out of order');
 assert(/id="expense-splits"/.test(html)&&/data-split-member/.test(html),'ledger UI must let users choose who shares each expense');
 assert(/MidlaneNYCRoom\.list\(\)/.test(html),'Trips must load every active room from listMyRooms');
 assert(/data-room-doc/.test(html),'Trips room actions must be keyed by docId so multiple ledgers remain distinct');

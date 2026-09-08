@@ -307,9 +307,21 @@ function publicRoom(row, members) {
   if (room.meetup && !Array.isArray(room.meetup.people)) room.meetup.people = [];
   return room;
 }
+function meetupPointVersion(meetupSource, uid, membershipEpoch) {
+  const meetup = meetupSource && typeof meetupSource === 'object' && !Array.isArray(meetupSource) ? meetupSource : {};
+  const people = Array.isArray(meetup.people) ? meetup.people : [];
+  const pointVersions = normalizePointVersions(meetup.pointVersions);
+  const key = membershipVersionKey(uid, membershipEpoch);
+  return Math.max(
+    Number(pointVersions[key] || 0),
+    people.filter(point => point && point.uid === String(uid)).reduce((latest, point) => Math.max(latest, Math.floor(Number(point.updatedAt) || 0)), 0)
+  );
+}
 function publicData(row, member, members) {
   const toolType = row.tool_type === 'ledger' ? 'ledger' : 'midpoint';
-  return { docId: row.id, code: row.code, type: toolType, toolType, room: publicRoom(row, members), viewer: member ? publicMember(member, true) : null };
+  const data = { docId: row.id, code: row.code, type: toolType, toolType, room: publicRoom(row, members), viewer: member ? publicMember(member, true) : null };
+  if (toolType === 'midpoint' && member) data.currentPointVersion = meetupPointVersion(data.room.meetup, member.uid, member.membership_epoch);
+  return data;
 }
 async function requireMembership(payload, user, allowClosed = false, requireEpoch = false) {
   const docId = String(payload.docId || '').trim();
@@ -551,13 +563,12 @@ function applyMeetupPointMutation(meetupSource, ownerUid, ownerName, membershipE
   const people = Array.isArray(meetup.people) ? meetup.people : [];
   const pointVersions = normalizePointVersions(meetup.pointVersions);
   const key = membershipVersionKey(ownerUid, membershipEpoch);
-  const currentPointVersion = people.filter(point => point && point.uid === String(ownerUid)).reduce((latest, point) => Math.max(latest, Math.floor(Number(point.updatedAt) || 0)), 0);
-  const currentVersion = Math.max(Number(pointVersions[key] || 0), currentPointVersion);
-  if (timestamp <= currentVersion) return { applied: false, meetup: Object.assign({}, meetup, { people, pointVersions }) };
+  const currentPointVersion = Math.max(Number(pointVersions[key] || 0), people.filter(point => point && point.uid === String(ownerUid)).reduce((latest, point) => Math.max(latest, Math.floor(Number(point.updatedAt) || 0)), 0));
+  if (timestamp <= currentPointVersion) return { applied: false, currentPointVersion, meetup: Object.assign({}, meetup, { people, pointVersions }) };
   const stamped = (Array.isArray(requestedPoints) ? requestedPoints : []).map(point => Object.assign({}, point, { updatedAt: timestamp }));
   const nextPeople = replaceOwnedMeetupPoints(people, ownerUid, ownerName, stamped);
   pointVersions[key] = timestamp;
-  return { applied: true, meetup: Object.assign({}, meetup, { people: nextPeople, pointVersions }) };
+  return { applied: true, currentPointVersion: timestamp, meetup: Object.assign({}, meetup, { people: nextPeople, pointVersions }) };
 }
 function applyMemberLeave(stateSource, member, now = Date.now()) {
   if (member && member.role === 'owner') throw domainError('OWNER_MUST_DISBAND', 'The room owner must disband the room instead of leaving it.');
@@ -715,12 +726,12 @@ async function execute(req, action, payload, user) {
       if (existingIndex >= 0) requested[existingIndex] = point; else requested.push(point);
     }
     const result = applyMeetupPointMutation(meetup, user.uid, member.display_name, payload.membershipEpoch, requested, payload.mutationAt);
-    if (!result.applied) return publicData(row, member, members);
+    if (!result.applied) return Object.assign(publicData(row, member, members), { applied: false, currentPointVersion: result.currentPointVersion });
     state.meetup = result.meetup;
   } else if (action === 'syncMeetupPoints') {
     const meetup = Object.assign({}, state.meetup || {});
     const result = applyMeetupPointMutation(meetup, user.uid, member.display_name, payload.membershipEpoch, payload.points, payload.mutationAt);
-    if (!result.applied) return publicData(row, member, members);
+    if (!result.applied) return Object.assign(publicData(row, member, members), { applied: false, currentPointVersion: result.currentPointVersion });
     state.meetup = result.meetup;
   } else if (action === 'syncLedger') {
     if (row.tool_type !== 'ledger') throw Object.assign(new Error('Shared ledgers are only available in ledger rooms.'), { code: 'WRONG_ROOM_TYPE' });
@@ -735,6 +746,7 @@ async function execute(req, action, payload, user) {
     merged.updatedBy = user.uid; merged.updatedAt = stamp; merged.revision = stamp; state.ledger = merged; state.name = merged.name || state.name;
   } else throw Object.assign(new Error('Unsupported room action.'), { code: 'ACTION_NOT_ALLOWED' });
   const updated = await updateRoom(row, state, Number(row.revision || 0) + 1);
+  if (action === 'syncMeetupPoints' || action === 'setMeetupPoint') return Object.assign(publicData(updated, member, members), { applied: true, currentPointVersion: meetupPointVersion(updated.state && updated.state.meetup, user.uid, member.membership_epoch) });
   return action === 'syncLedger' ? { ledger: updated.state.ledger, ...publicData(updated, member, members) } : publicData(updated, member, members);
 }
 
