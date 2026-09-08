@@ -103,7 +103,7 @@ async function main() {
     await guest.locator('#decision-blind').click();
     await Promise.all([owner.waitForSelector('#food.active'), guest.waitForSelector('#food.active')]);
     const guestDeck = await guest.evaluate(() => JSON.parse(localStorage.getItem('midlane_nyc_food_v1') || '{}').deck || []);
-    const ownerTopCard = owner.locator('#food-card .food-choice-card:last-child .food-card-name');
+    const ownerTopCard = owner.locator('#food-card .food-choice-card:last-child .food-card-front .food-card-name');
     assert.equal((await ownerTopCard.textContent()).trim(), ownerDeckBeforeBlindClick[0].name, 'owner reload did not render the persisted top deck candidate');
     assert(guestDeck.length > 1, 'guest blind-box deck must contain at least two candidates');
     assert(guestDeck.every(candidate => reopenedDecision.candidates.some(server => server.id === candidate.id)), 'guest blind-box deck retained a non-server candidate ID');
