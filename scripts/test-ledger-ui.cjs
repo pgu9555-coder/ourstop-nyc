@@ -87,6 +87,29 @@ async function main() {
     const members = rooms[0].ledger.members; const owner = members.find(member => member.name === 'Owner'); const friend = members.find(member => member.name === 'Guest'); assert(owner && friend);
     await page.locator(`[data-split-member="${friend.id}"]`).click(); await page.locator('#expense-note').fill('Dinner'); await page.locator('#expense-amount').fill('24'); await page.locator('#save-expense').click(); await page.waitForTimeout(750);
     assert.equal(rooms[0].ledger.expenses.length, 1); assert.deepStrictEqual(rooms[0].ledger.expenses[0].splitIds, [owner.id]);
+    const expenseWrites = syncWrites;
+    for (const invalid of ['1e3', '1.234', '-1', '10000000000.01']) {
+      await page.locator('#expense-note').fill(`Invalid ${invalid}`); await page.locator('#expense-amount').fill(invalid);
+      page.once('dialog', dialog => { assert.match(dialog.message(), /USD|two decimal|小数|10,000,000,000/i); dialog.accept(); });
+      await page.locator('#save-expense').click();
+    }
+    assert.equal(rooms[0].ledger.expenses.length, 1, 'invalid USD amounts must not add expenses');
+    const localAfterInvalidAdds = await page.evaluate(() => JSON.parse(localStorage.getItem('midlane_nyc_trips_v2')).expenses);
+    assert.equal(localAfterInvalidAdds.length, 1, 'invalid USD amounts must not mutate the local ledger');
+    await page.waitForTimeout(700);
+    assert.equal(syncWrites, expenseWrites, 'invalid USD amounts must not sync the ledger');
+    await page.locator('#expense-note').fill('Cents exact'); await page.locator('#expense-amount').fill('0.29'); await page.locator('#save-expense').click(); await page.waitForTimeout(750);
+    assert.equal(rooms[0].ledger.expenses.find(expense => expense.desc === 'Cents exact').amountCents, 29, '0.29 must be stored as 29 cents');
+    const original = rooms[0].ledger.expenses.find(expense => expense.desc === 'Cents exact');
+    await page.locator(`[data-edit="${original.id}"]`).click(); await page.locator('#expense-amount').fill('1.234');
+    page.once('dialog', dialog => { assert.match(dialog.message(), /USD|two decimal|小数/i); dialog.accept(); });
+    const editWrites = syncWrites;
+    await page.locator('#save-expense').click();
+    assert.equal(rooms[0].ledger.expenses.find(expense => expense.id === original.id).amountCents, 29, 'invalid edit must preserve original expense');
+    assert.equal(await page.evaluate(expenseId => JSON.parse(localStorage.getItem('midlane_nyc_trips_v2')).expenses.find(expense => expense.id === expenseId).cents, original.id), 29, 'invalid edit must preserve the local expense');
+    await page.waitForTimeout(700);
+    assert.equal(syncWrites, editWrites, 'invalid edit must not sync the ledger');
+    assert.equal(rooms[0].ledger.expenses.length, 2, 'valid cents save must leave exactly two expenses');
     await page.locator('#ledger-new').click(); await page.locator('#ledger-owner-name').fill('Owner'); await page.locator('#ledger-create').click(); await page.waitForSelector('#ledger-room-active:not(.hidden)'); await page.locator('#trip-name').fill('Second NYC Trip'); await page.waitForTimeout(750);
     await page.locator('[data-nav="trips"]').click(); await page.waitForFunction(() => document.querySelectorAll('[data-room-doc]').length === 2); assert((await page.locator('#cloud-rooms').textContent()).includes('First NYC Trip')); assert((await page.locator('#cloud-rooms').textContent()).includes('Second NYC Trip'));
     await page.locator('[data-room-doc="ledger-room-1"]').click(); await page.waitForFunction(() => document.querySelector('#trip-name')?.value === 'First NYC Trip'); assert((await page.locator('#expenses').textContent()).includes('Dinner')); assert((await page.locator('#expenses').textContent()).includes('shared by Owner'));

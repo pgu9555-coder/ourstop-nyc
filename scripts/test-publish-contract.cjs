@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const source = fs.readFileSync('index.html', 'utf8');
-const apply = source.match(/function applyPublishedDecision\(data\)\{([\s\S]*?)\}\n  async function publishDecisionCandidates/);
+const apply = source.match(/function applyPublishedDecision\(data\)\{([\s\S]*?)\}\r?\n  async function publishDecisionCandidates/);
 assert(apply, 'publish response remap helper must exist');
 const body = apply[1];
 assert(body.includes('session.room=data.room'), 'publish response must replace session.room');
@@ -10,7 +10,7 @@ assert(body.includes('session.viewer=data.viewer||session.viewer'), 'publish res
 assert(body.includes('replacePublishedCandidateIds(app.decisionCandidates,serverCandidates)'), 'decision candidates must be remapped by server identity');
 assert(body.includes('replacePublishedCandidateIds(app.food.deck,serverCandidates)'), 'food deck must be remapped by server identity');
 assert(body.includes('save(KEYS.food,app.food)'), 'remapped food deck must be persisted');
-const publish = source.match(/async function publishDecisionCandidates\(candidates\)\{([\s\S]*?)\}\n  function openDecisionBlindBox/);
+const publish = source.match(/async function publishDecisionCandidates\(candidates(?:,[^)]*)?\)\{([\s\S]*?)\}\r?\n  function openDecisionBlindBox/);
 assert(publish, 'publish function must exist');
 assert(publish[1].includes('const data=await MidlaneNYCRoom.call'), 'publish must use the response payload');
 assert(publish[1].includes('applyPublishedDecision(data)'), 'publish must apply state only after a successful call');

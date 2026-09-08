@@ -1,11 +1,10 @@
 /* NYC-only prototype map boundary. Substitute production providers here, not in UI code. */
 (function(global){'use strict';
   var CONFIG={autocomplete:'https://geosearch.planninglabs.nyc/v2/autocomplete',search:'https://geosearch.planninglabs.nyc/v2/search',tileUrl:'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',nearby:'/api/places/nearby'};
-  var activeAutocomplete=null;
   function asPoint(feature){var c=(feature.geometry&&feature.geometry.coordinates)||[],p=feature.properties||{};return {lat:+c[1],lng:+c[0],label:p.label||p.name||'',detail:p.borough||p.locality||'New York City'};}
   async function getJson(url,signal){var r=await fetch(url,{headers:{Accept:'application/json'},signal:signal});if(!r.ok)throw Error('NYC address service is unavailable.');return r.json();}
-  async function autocomplete(text){if(!text||text.trim().length<2)return [];if(activeAutocomplete)activeAutocomplete.abort();activeAutocomplete=new AbortController();try{var data=await getJson(CONFIG.autocomplete+'?text='+encodeURIComponent(text)+'&size=6',activeAutocomplete.signal);return (data.features||[]).map(asPoint).filter(function(p){return isFinite(p.lat)&&isFinite(p.lng);});}catch(e){if(e.name==='AbortError')return [];return [];}}
-  async function geocode(text){try{var data=await getJson(CONFIG.search+'?text='+encodeURIComponent(text)+'&size=1');var point=asPoint((data.features||[])[0]||{});return isFinite(point.lat)&&isFinite(point.lng)?point:null;}catch(e){return null;}}
+  async function autocomplete(text,options){options=options||{};if(!text||text.trim().length<2)return [];try{var data=await getJson(CONFIG.autocomplete+'?text='+encodeURIComponent(text)+'&size=6',options.signal);return (data.features||[]).map(asPoint).filter(function(p){return isFinite(p.lat)&&isFinite(p.lng);});}catch(e){if(e.name==='AbortError')return [];return [];}}
+  async function geocode(text,options){options=options||{};try{var data=await getJson(CONFIG.search+'?text='+encodeURIComponent(text)+'&size=1',options.signal);var point=asPoint((data.features||[])[0]||{});return isFinite(point.lat)&&isFinite(point.lng)?point:null;}catch(e){return null;}}
   function locate(){return new Promise(function(resolve,reject){if(!navigator.geolocation)return reject(Error('This browser does not support location.'));navigator.geolocation.getCurrentPosition(function(p){resolve({lat:p.coords.latitude,lng:p.coords.longitude});},function(){reject(Error('Location access was not granted.'));},{enableHighAccuracy:true,timeout:10000,maximumAge:300000});});}
   /* GeoSearch is forward-only. Do not pass coordinates back through forward search. */
   async function reverse(lat,lng){return 'NYC point near '+lat.toFixed(5)+', '+lng.toFixed(5);}

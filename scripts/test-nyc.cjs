@@ -24,8 +24,8 @@ assert(!/AMap|securityJsCode|uri\.amap/i.test(html+adapter),'Chinese map code re
 assert(/Midlane NYC/.test(html)&&/MidlaneNYCCore/.test(html)&&/MidlaneNYCMap/.test(html)&&/MidlaneNYCRoom/.test(html)&&/MidlaneNYCRoutes/.test(html),'Midlane globals missing');
 const newKeys=[...html.matchAll(/midlane_[a-z0-9_]+/g)].map(m=>m[0]); assert(newKeys.length>0&&newKeys.every(k=>k.startsWith('midlane_nyc_')),'new localStorage keys must be namespaced');
 assert(/LEGACY_KEYS/.test(html)&&/pintu_nyc_trips_v1/.test(html),'legacy local storage migration missing');
-assert(/syncSelected\(h\)/.test(html),'selecting a shared meetup address must sync it immediately');
-assert(/await syncSelected\(\{lat:p\.lat,lng:p\.lng,label:input\.value\}\)/.test(html),'using current location in a shared meetup must sync it immediately');
+assert(/syncSelected\(h,/.test(html),'selecting a shared meetup address must sync it immediately with the row guard');
+assert(/syncSelected\(\{lat:p\.lat,lng:p\.lng,label\},token,label\)/.test(html),'using current location in a shared meetup must sync it immediately');
 assert(/setInterval\(refreshVisibleRoom,2500\)/.test(html),'visible shared rooms must refresh promptly');
 assert(/refreshSeq:\{midpoint:0,ledger:0\}/.test(html)&&/sequence!==app\.refreshSeq\[type\]/.test(html),'stale room refresh responses must not overwrite newer state');
 assert(/function roomFingerprint\(room\)/.test(html)&&/if\(!changed\)return/.test(html),'unchanged polling responses must not rebuild interactive controls');
@@ -152,7 +152,7 @@ assert(/action === 'syncLedger'[\s\S]{0,240}row\.tool_type !== 'ledger'/.test(ac
 assert(/requireMembership\(payload, user, false, MUTATION_ACTIONS\.has\(action\)\)/.test(actionSource),'every room mutation must require the current membership epoch');
 assert(/DECISION_ACTIONS\.has\(action\).*executeDecisionMutation/.test(actionSource),'the public decision actions must use the guarded retrying state machine');
 assert(/applyMeetupPointMutation\(meetup, user\.uid, member\.display_name, payload\.membershipEpoch/.test(actionSource),'the public midpoint action must use monotonic point versions');
-assert(/mutationAt=app\.meetupMutationAt=Math\.max\(Date\.now\(\),app\.meetupMutationAt\+1,serverVersion\+1\)/.test(html)&&/membershipEpoch:viewer\.membershipEpoch,mutationAt,points/.test(html),'a point-sync retry must reuse one monotonic mutation timestamp');
+assert(/mutationAt=Math\.max\(Date\.now\(\),app\.meetupMutationAt\+1,serverVersion\+1\)/.test(html)&&/membershipEpoch:viewer\.membershipEpoch,mutationAt,points/.test(html),'a point-sync retry must reuse one monotonic mutation timestamp');
 assert(/currentPointVersion/.test(actionSource)&&/applied:\s*false/.test(actionSource),'point actions must acknowledge stale mutations with their current version');
 assert(/STALE_POINT_MUTATION/.test(html)&&/applied===false/.test(html),'the client must surface stale point mutations instead of silently treating them as success');
 assert(/incomingRevision<currentRevision/.test(html)&&/absorbMeetupMutation/.test(html),'mutation responses must not roll the UI back when applied responses arrive out of order');
@@ -160,6 +160,9 @@ assert(/id="expense-splits"/.test(html)&&/data-split-member/.test(html),'ledger 
 assert(/MidlaneNYCRoom\.list\(\)/.test(html),'Trips must load every active room from listMyRooms');
 assert(/data-room-doc/.test(html),'Trips room actions must be keyed by docId so multiple ledgers remain distinct');
 new vm.Script(adapter); new vm.Script(roomAdapter); new vm.Script(routeAdapter); new vm.Script(read('nyc-core.js')); const inline=html.match(/<script>\s*addEventListener\('DOMContentLoaded',[\s\S]*?<\/script>/);assert(inline,'inline app script missing');new vm.Script(inline[0].replace(/^<script>\s*/,'').replace(/<\/script>$/,''));
+assert.strictEqual(typeof core.parseUsdCents,'function','USD parser public seam is missing');
+for(const [raw,cents] of [['0.01',1],['1',100],['1.2',120],['1.23',123],['0001.20',120],['10000000000.00',1000000000000]]) assert.strictEqual(core.parseUsdCents(raw),cents,`USD parser should accept ${raw}`);
+for(const raw of ['', ' ', '.', '.5', '1.', '1e3', '1E3', '1.234', '-1', '+1', 'NaN', 'Infinity', '1,000', '$1', '0', '0.00', '10000000000.01', '9'.repeat(10000)]) assert.strictEqual(core.parseUsdCents(raw),null,`USD parser should reject ${raw}`);
 const shares=core.splitCents(1001,['A','B','C']);assert.deepStrictEqual(shares.map(x=>x.cents),[334,334,333]);assert.strictEqual(shares.reduce((s,x)=>s+x.cents,0),1001);
 const lines=core.settlement(['A','B','C'],[{payer:'A',cents:1001,splitMembers:['A','B','C']}]);assert.strictEqual(lines.reduce((s,x)=>s+x.cents,0),667);assert.deepStrictEqual(lines.map(x=>x.cents),[334,333]);
 const duplicateNames=core.settlement(['member-alex-1','member-alex-2'],[{payer:'member-alex-1',cents:1000,splitMembers:['member-alex-1','member-alex-2']}]);assert.deepStrictEqual(duplicateNames,[{from:'member-alex-2',to:'member-alex-1',cents:500}],'settlement must use stable member IDs so two people with the same display name stay distinct');

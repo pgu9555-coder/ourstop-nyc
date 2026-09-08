@@ -4,6 +4,18 @@
   else root.MidlaneNYCCore=api;
 })(this,function(){
   'use strict';
+  var MAX_USD_CENTS=1000000000000;
+  function parseUsdCents(raw){
+    if(typeof raw!=='string') return null;
+    var value=raw.trim();
+    /* Bound work before the regex or integer conversion sees hostile input. */
+    if(!value||value.length>64||!/^[0-9]+(?:\.[0-9]{1,2})?$/.test(value)) return null;
+    var parts=value.split('.'),whole=parts[0].replace(/^0+/,'')||'0',fraction=(parts[1]||'').padEnd(2,'0');
+    if(whole==='0'&&fraction==='00') return null;
+    if(whole.length>11) return null;
+    var centsBig=BigInt(whole)*100n+BigInt(fraction),cents=Number(centsBig);
+    return Number.isSafeInteger(cents)&&cents>=1&&cents<=MAX_USD_CENTS?cents:null;
+  }
   function splitCents(cents,members){
     var base=Math.floor(cents/members.length), remainder=cents%members.length;
     return members.map(function(member,index){ return {member:member,cents:base+(index<remainder?1:0)}; });
@@ -72,5 +84,5 @@
     var metered=5.25+distance*3.5+minutes*.32;
     return {low:Math.max(8,Math.round(metered*.9)),high:Math.max(12,Math.round(metered*1.35+4))};
   }
-  return {splitCents:splitCents,settlement:settlement,targetRotation:targetRotation,routeStats:routeStats,scoreCandidate:scoreCandidate,rankCandidates:rankCandidates,taxiEstimate:taxiEstimate};
+  return {parseUsdCents:parseUsdCents,splitCents:splitCents,settlement:settlement,targetRotation:targetRotation,routeStats:routeStats,scoreCandidate:scoreCandidate,rankCandidates:rankCandidates,taxiEstimate:taxiEstimate};
 });
