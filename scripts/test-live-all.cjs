@@ -130,6 +130,7 @@ async function main() {
     record('two-browser blind-box IDs and server-persisted Want/No votes');
     await owner.locator('[data-nav="home"]').click();
     const invite = await guestContext.newPage(); await invite.goto(BASE_URL, { waitUntil: 'networkidle' }); await invite.evaluate(() => localStorage.setItem('midlane_nyc_profile_v1', 'Live Guest')); await invite.goto(`${BASE_URL}?room=${midpoint.code}`, { waitUntil: 'networkidle' }); await invite.waitForTimeout(1800); assert(await invite.locator('#midpoint.active').count(), 'invite did not open midpoint view'); record('invite direct route'); await invite.close();
+    await guest.locator('#food [data-home]').click(); await guest.waitForSelector('#home.active'); await guest.locator('#home [data-open="midpoint"]').click(); await guest.waitForSelector('#midpoint.active'); await guest.locator('#mid-leave').waitFor({ state: 'visible' });
     const beforeLeaveDecision=(await call(owner,'getRoom',{docId:midpoint.docId,membershipEpoch:midpoint.viewer.membershipEpoch})).room.meetup.decision;await call(guest,'setDecisionVote',{docId:midpoint.docId,membershipEpoch:midpointGuest.viewer.membershipEpoch,roundId:beforeLeaveDecision.roundId,revision:beforeLeaveDecision.revision,candidateId:beforeLeaveDecision.candidates[0].id,value:'want'});const oldGuestEpoch=midpointGuest.viewer.membershipEpoch;
     allowExpectedRoomNotFound = true;
     guest.once('dialog', dialog => dialog.accept()); await guest.locator('#mid-leave').click(); await guest.locator('#mid-room-active').waitFor({ state: 'hidden' });
