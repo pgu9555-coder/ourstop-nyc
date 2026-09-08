@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const { loadSiteAssets } = require('./site-assets.cjs');
+require('./verify-supabase-vendor.cjs');
 
 const root = path.resolve(__dirname, '..');
 const dist = path.join(root, 'dist');

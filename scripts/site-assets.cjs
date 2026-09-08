@@ -9,6 +9,8 @@ const SITE_ASSETS = Object.freeze([
   Object.freeze({ source: 'nyc-map-adapter.js', route: '/nyc-map-adapter.js', type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }),
   Object.freeze({ source: 'nyc-route-adapter.js', route: '/nyc-route-adapter.js', type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }),
   Object.freeze({ source: 'nyc-room-adapter.js', route: '/nyc-room-adapter.js', type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }),
+  Object.freeze({ source: 'nyc-auth-adapter.js', route: '/nyc-auth-adapter.js', type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }),
+  Object.freeze({ source: 'vendor/supabase.js', route: '/vendor/supabase.js', type: 'text/javascript; charset=utf-8', cache: 'public, max-age=31536000, immutable' }),
 ]);
 
 function resolveSource(root, source) {
