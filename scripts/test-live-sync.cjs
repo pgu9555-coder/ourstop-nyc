@@ -62,7 +62,7 @@ async function main() {
     console.log(JSON.stringify({ ok: true, code: ownerRoom.code, selectedAddress, synced }));
   } finally {
     if (ownerRoom) {
-      try { await owner.evaluate((docId) => window.MidlaneNYCRoom.disband(docId), ownerRoom.docId); } catch (_) {}
+      try { await owner.evaluate((room) => window.MidlaneNYCRoom.disband(room.docId,room.viewer.membershipEpoch), ownerRoom); } catch (_) {}
     }
     await ownerContext.close();
     await guestContext.close();

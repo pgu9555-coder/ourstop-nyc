@@ -21,6 +21,12 @@ const LEDGER_COLORS = ['#0F3D36', '#B8842A', '#3E6E8E', '#A8506E', '#C05B3C', '#
 const MAX_LEDGER_MEMBERS = 500;
 const MAX_LEDGER_EXPENSES = 1000;
 const MAX_LEDGER_TOMBSTONES = 2000;
+const MAX_DECISION_CANDIDATES = 12;
+const MUTATION_ACTIONS = new Set([
+  'leave', 'disband', 'setMeetupPoint', 'syncMeetupPoints',
+  'publishDecisionCandidates', 'setDecisionVote',
+  'confirmDecisionCandidate', 'reopenDecision', 'syncLedger'
+]);
 
 function env() {
   return {
@@ -98,13 +104,170 @@ function roomId() { return crypto.randomUUID(); }
 function nowIso() { return new Date().toISOString(); }
 function cleanName(value) {
   const name = String(value || '').trim();
-  if (!name || name.length > 60) throw Object.assign(new Error('Enter a name up to 60 characters.'), { code: 'INVALID_NAME' });
+  if (!name || name.length > 24) throw Object.assign(new Error('Enter a name up to 24 characters.'), { code: 'INVALID_NAME' });
   return name;
 }
 function cleanCode(value) {
   const code = String(value || '').trim().toUpperCase();
-  if (!/^[A-Z2-9]{6,12}$/.test(code)) throw Object.assign(new Error('Enter a valid room code.'), { code: 'INVALID_ROOM_CODE' });
+  if (!/^(?:[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}|[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8})$/.test(code)) throw Object.assign(new Error('Enter a valid 6- or 8-character room code.'), { code: 'INVALID_ROOM_CODE' });
   return code;
+}
+function domainError(code, message) { return Object.assign(new Error(message), { code }); }
+function validateMembershipEpoch(supplied, stored) {
+  const incoming = typeof supplied === 'string' ? supplied.trim() : '';
+  const current = typeof stored === 'string' ? stored.trim() : '';
+  if (!incoming || !current || incoming.length > 128 || current.length > 128 || incoming !== current) {
+    throw domainError('MEMBERSHIP_EPOCH_MISMATCH', 'This room session is stale. Refresh and try again.');
+  }
+  return incoming;
+}
+function membershipVersionKey(uid, membershipEpoch) { return crypto.createHash('sha256').update(`${String(uid || '')}\n${String(membershipEpoch || '')}`).digest('hex'); }
+function normalizePointVersions(source) {
+  const out = {};
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return out;
+  Object.keys(source).slice(0, MAX_LEDGER_MEMBERS).forEach((key) => {
+    const value = Math.floor(Number(source[key]));
+    if (/^[a-f0-9]{64}$/.test(key) && Number.isFinite(value) && value > 0) out[key] = value;
+  });
+  return out;
+}
+function cleanCandidateText(value, max, label, required = false) {
+  if (value == null || value === '') {
+    if (required) throw domainError('INVALID_CANDIDATES', `${label} is required.`);
+    return '';
+  }
+  if (typeof value !== 'string' && typeof value !== 'number') throw domainError('INVALID_CANDIDATES', `${label} is invalid.`);
+  const text = String(value).trim();
+  if ((required && !text) || text.length > max) throw domainError('INVALID_CANDIDATES', `${label} is invalid.`);
+  return text;
+}
+function cleanCandidateUrl(value, label) {
+  const text = cleanCandidateText(value, 1024, label);
+  if (!text) return '';
+  try {
+    const parsed = new URL(text);
+    if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error('unsafe');
+    return parsed.href;
+  } catch (_) { throw domainError('INVALID_CANDIDATES', `${label} must be a safe HTTP or HTTPS URL.`); }
+}
+function decisionCandidateId(name, lat, lng) {
+  const normalized = `${String(name).toLocaleLowerCase('en-US')}\n${Number(lat).toFixed(6)}\n${Number(lng).toFixed(6)}`;
+  return `poi_${crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 24)}`;
+}
+function newDecisionRoundId(now = Date.now()) { return `round_${Number(now).toString(36)}_${crypto.randomBytes(10).toString('hex')}`; }
+function normalizeDecisionCandidate(source, uid, now, existing) {
+  if (!source || typeof source !== 'object' || Array.isArray(source)) throw domainError('INVALID_CANDIDATES', 'Candidate data is invalid.');
+  const name = cleanCandidateText(source.name, 80, 'Candidate name', true);
+  const typeStr = cleanCandidateText(source.typeStr, 120, 'Candidate type', true);
+  if (typeof source.lat !== 'number' || typeof source.lng !== 'number' || typeof source.dist !== 'number' || typeof source.isMall !== 'boolean' || typeof source.isDrink !== 'boolean') {
+    throw domainError('INVALID_CANDIDATES', 'Candidate fields are invalid.');
+  }
+  const lat = Number(source.lat); const lng = Number(source.lng); const dist = Math.floor(Number(source.dist));
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180 || !Number.isFinite(dist) || dist < 0 || dist > 100_000) {
+    throw domainError('INVALID_CANDIDATES', 'Candidate location or distance is invalid.');
+  }
+  const phone = cleanCandidateText(source.phone, 80, 'Candidate phone');
+  if (phone && !/^[0-9+()\-\s;,]{3,80}$/.test(phone)) throw domainError('INVALID_CANDIDATES', 'Candidate phone is invalid.');
+  let rating = null;
+  if (source.rating !== undefined && source.rating !== null && source.rating !== '') {
+    rating = Number(source.rating);
+    if (!Number.isFinite(rating) || rating < 0 || rating > 5) throw domainError('INVALID_CANDIDATES', 'Candidate rating is invalid.');
+    rating = Number(rating.toFixed(2));
+  }
+  let averageCost = null;
+  if (source.averageCost !== undefined && source.averageCost !== null && source.averageCost !== '') {
+    averageCost = Number(source.averageCost);
+    if (!Number.isFinite(averageCost) || averageCost < 0 || averageCost > 10_000_000) throw domainError('INVALID_CANDIDATES', 'Candidate average cost is invalid.');
+    averageCost = Number(averageCost.toFixed(2));
+  }
+  const roundedLat = Number(lat.toFixed(6)); const roundedLng = Number(lng.toFixed(6));
+  const id = decisionCandidateId(name, roundedLat, roundedLng);
+  const createdAt = existing && Number.isFinite(Number(existing.createdAt)) ? Math.max(0, Math.floor(Number(existing.createdAt))) : now;
+  const distance = source.distance == null || source.distance === '' ? Number((dist / 1609.344).toFixed(2)) : Number(source.distance);
+  if (!Number.isFinite(distance) || distance < 0 || distance > 1000) throw domainError('INVALID_CANDIDATES', 'Candidate display distance is invalid.');
+  return {
+    id, name, type: typeStr, typeStr, category: cleanCandidateText(source.category, 120, 'Candidate category') || typeStr,
+    address: cleanCandidateText(source.address, 240, 'Candidate address'), lat: roundedLat, lng: roundedLng, dist,
+    distance: Number(distance.toFixed(2)), phone, rating, averageCost,
+    price: cleanCandidateText(source.price, 16, 'Candidate price'), website: cleanCandidateUrl(source.website, 'Candidate website'),
+    mapsUrl: cleanCandidateUrl(source.mapsUrl, 'Candidate map URL'), openingHours: cleanCandidateText(source.openingHours, 300, 'Candidate opening hours'),
+    cuisine: cleanCandidateText(source.cuisine, 120, 'Candidate cuisine'), isMall: source.isMall, isDrink: source.isDrink,
+    createdBy: existing && typeof existing.createdBy === 'string' && existing.createdBy ? existing.createdBy : String(uid || ''),
+    createdAt, updatedAt: now
+  };
+}
+function normalizeDecisionCandidates(source, uid, now, existingCandidates) {
+  if (!Array.isArray(source) || source.length < 1 || source.length > MAX_DECISION_CANDIDATES) throw domainError('INVALID_CANDIDATES', 'Choose between 1 and 12 candidates.');
+  const existingById = new Map((Array.isArray(existingCandidates) ? existingCandidates : []).map(candidate => [candidate && candidate.id, candidate]));
+  const normalized = source.map((candidate) => {
+    const name = candidate && typeof candidate.name === 'string' ? candidate.name.trim() : '';
+    const lat = candidate && typeof candidate.lat === 'number' ? candidate.lat : NaN;
+    const lng = candidate && typeof candidate.lng === 'number' ? candidate.lng : NaN;
+    const id = Number.isFinite(lat) && Number.isFinite(lng) ? decisionCandidateId(name, lat, lng) : '';
+    return normalizeDecisionCandidate(candidate, uid, now, existingById.get(id));
+  });
+  const ids = new Set();
+  if (normalized.some(candidate => ids.has(candidate.id) || !ids.add(candidate.id))) throw domainError('INVALID_CANDIDATES', 'Decision candidates must be unique.');
+  return normalized;
+}
+function normalizeDecisionState(source, activeMembers) {
+  const input = source && typeof source === 'object' && !Array.isArray(source) ? source : {};
+  const candidates = [];
+  const candidateIds = new Set();
+  (Array.isArray(input.candidates) ? input.candidates : []).slice(0, MAX_DECISION_CANDIDATES).forEach((candidate) => {
+    try {
+      const normalized = normalizeDecisionCandidate(candidate, candidate.createdBy || '', Number(candidate.updatedAt) || 0, candidate);
+      if (!candidateIds.has(normalized.id)) { candidates.push(normalized); candidateIds.add(normalized.id); }
+    } catch (_) {}
+  });
+  const activeUids = Array.isArray(activeMembers) ? new Set(activeMembers.map(member => String(member && member.uid || '')).filter(Boolean)) : null;
+  const votes = []; const voteKeys = new Set();
+  (Array.isArray(input.votes) ? input.votes : []).slice(0, candidates.length * MAX_LEDGER_MEMBERS).forEach((vote) => {
+    const uid = String(vote && vote.uid || ''); const candidateId = String(vote && vote.candidateId || ''); const value = String(vote && vote.value || '');
+    const key = `${candidateId}\n${uid}`;
+    if (!uid || !candidateIds.has(candidateId) || !['want', 'ok', 'no'].includes(value) || activeUids && !activeUids.has(uid) || voteKeys.has(key)) return;
+    voteKeys.add(key); votes.push({ uid, candidateId, value, updatedAt: Math.max(0, Math.floor(Number(vote.updatedAt) || 0)) });
+  });
+  const confirmedCandidateId = candidateIds.has(input.confirmedCandidateId) ? String(input.confirmedCandidateId) : '';
+  return { roundId: typeof input.roundId === 'string' ? input.roundId : '', revision: Math.max(0, Math.floor(Number(input.revision) || 0)), state: confirmedCandidateId ? 'confirmed' : 'open', candidates, votes, confirmedCandidateId, confirmedAt: confirmedCandidateId ? Math.max(0, Math.floor(Number(input.confirmedAt) || 0)) : null, confirmedBy: confirmedCandidateId ? String(input.confirmedBy || '') : '' };
+}
+function guardDecision(payload, current, checkRevision) {
+  if (!payload || typeof payload.roundId !== 'string' || payload.roundId !== current.roundId) throw domainError('REVISION_CONFLICT', 'The decision round changed. Refresh and try again.');
+  if (checkRevision && (!Number.isFinite(Number(payload.revision)) || Number(payload.revision) !== Number(current.revision))) throw domainError('REVISION_CONFLICT', 'The decision changed. Refresh and try again.');
+}
+function applyDecisionMutation(action, currentSource, payload, actor, now = Date.now(), activeMembers) {
+  const current = normalizeDecisionState(currentSource, activeMembers); const uid = String(actor && actor.uid || '');
+  if (!uid) throw domainError('NOT_A_MEMBER', 'You are not a member of this room.');
+  if (action === 'publishDecisionCandidates') {
+    guardDecision(payload, current, true);
+    if (current.state === 'confirmed') throw domainError('DECISION_CONFIRMED', 'The place is already confirmed. Reopen the decision first.');
+    const candidates = normalizeDecisionCandidates(payload.candidates, uid, now, current.candidates);
+    const ids = new Set(candidates.map(candidate => candidate.id));
+    return { roundId: newDecisionRoundId(now), revision: current.revision + 1, state: 'open', candidates, votes: current.votes.filter(vote => ids.has(vote.candidateId)), confirmedCandidateId: '', confirmedAt: null, confirmedBy: '' };
+  }
+  if (action === 'setDecisionVote') {
+    guardDecision(payload, current, false);
+    if (current.state === 'confirmed') throw domainError('DECISION_CONFIRMED', 'The place is already confirmed. Ask the owner to reopen the decision.');
+    const candidateId = String(payload.candidateId || ''); const value = payload.value === 'clear' || payload.value == null ? '' : String(payload.value);
+    if (!current.candidates.some(candidate => candidate.id === candidateId) || value && !['want', 'ok', 'no'].includes(value)) throw domainError('INVALID_VOTE', 'The vote is invalid or the candidate changed.');
+    const votes = current.votes.filter(vote => !(vote.uid === uid && vote.candidateId === candidateId));
+    if (value) votes.push({ uid, candidateId, value, updatedAt: now });
+    return Object.assign({}, current, { votes, revision: current.revision + 1 });
+  }
+  if (action === 'confirmDecisionCandidate') {
+    if (!actor.isOwner) throw domainError('OWNER_REQUIRED', 'Only the room owner can confirm a place.');
+    guardDecision(payload, current, true);
+    if (current.state === 'confirmed') throw domainError('DECISION_CONFIRMED', 'The place is already confirmed.');
+    const candidateId = String(payload.candidateId || '');
+    if (!current.candidates.some(candidate => candidate.id === candidateId)) throw domainError('INVALID_CANDIDATE', 'That place is not in this round.');
+    return Object.assign({}, current, { state: 'confirmed', confirmedCandidateId: candidateId, confirmedAt: now, confirmedBy: uid, revision: current.revision + 1 });
+  }
+  if (action === 'reopenDecision') {
+    if (!actor.isOwner) throw domainError('OWNER_REQUIRED', 'Only the room owner can reopen a place choice.');
+    guardDecision(payload, current, true);
+    return { roundId: newDecisionRoundId(now), revision: current.revision + 1, state: 'open', candidates: current.candidates, votes: [], confirmedCandidateId: '', confirmedAt: null, confirmedBy: '' };
+  }
+  throw domainError('ACTION_NOT_ALLOWED', 'Unsupported decision action.');
 }
 function baseState(code, toolType, name, clientRequestId) {
   return {
@@ -148,14 +311,14 @@ function publicData(row, member, members) {
   const toolType = row.tool_type === 'ledger' ? 'ledger' : 'midpoint';
   return { docId: row.id, code: row.code, type: toolType, toolType, room: publicRoom(row, members), viewer: member ? publicMember(member, true) : null };
 }
-async function requireMembership(payload, user, allowClosed = false) {
+async function requireMembership(payload, user, allowClosed = false, requireEpoch = false) {
   const docId = String(payload.docId || '').trim();
   if (!docId) throw Object.assign(new Error('Room id is required.'), { code: 'ROOM_ID_REQUIRED' });
   const row = await getRoom(docId);
   if (!row || (!allowClosed && row.status !== 'active')) throw Object.assign(new Error('Room not found or already closed.'), { code: 'ROOM_NOT_FOUND' });
   const member = await getMembership(row.id, user.uid);
   if (!member) throw Object.assign(new Error('You are not a member of this room.'), { code: 'NOT_A_MEMBER' });
-  if (payload.membershipEpoch && String(payload.membershipEpoch) !== String(member.membership_epoch)) throw Object.assign(new Error('This room session is stale. Refresh and try again.'), { code: 'MEMBERSHIP_EPOCH_MISMATCH' });
+  if (requireEpoch || payload.membershipEpoch !== undefined) validateMembershipEpoch(payload.membershipEpoch, member.membership_epoch);
   const members = await getMembers(row.id);
   return { row, member, members };
 }
@@ -372,10 +535,84 @@ function replaceOwnedMeetupPoints(existingPoints, ownerUid, ownerName, requested
     const pointId = requestedId || `point-${crypto.randomUUID()}`;
     if (seenPointIds.has(pointId)) throw Object.assign(new Error('Starting point identifiers must be unique.'), { code: 'INVALID_POINT' });
     seenPointIds.add(pointId);
-    return { pointId, uid: String(ownerUid), name: String(ownerName), address, lat, lng, color: String(point.color || '#3E6E8E') };
+    const color = /^#[0-9a-f]{6}$/i.test(String(point.color || '')) ? String(point.color).toUpperCase() : '#3E6E8E';
+    const normalized = { pointId, uid: String(ownerUid), name: String(ownerName), address, lat, lng, color };
+    if (Number.isFinite(Number(point.updatedAt)) && Number(point.updatedAt) > 0) normalized.updatedAt = Math.floor(Number(point.updatedAt));
+    return normalized;
   });
   const others = existing.filter(point => !point || point.uid !== String(ownerUid));
   return others.concat(owned);
+}
+function applyMeetupPointMutation(meetupSource, ownerUid, ownerName, membershipEpoch, requestedPoints, mutationAt, now = Date.now()) {
+  validateMembershipEpoch(membershipEpoch, membershipEpoch);
+  const timestamp = Math.floor(Number(mutationAt));
+  if (!Number.isFinite(timestamp) || timestamp <= 0 || timestamp > now + 5 * 60_000) throw domainError('INVALID_POINT', 'Starting point update time is invalid. Check the device clock and try again.');
+  const meetup = meetupSource && typeof meetupSource === 'object' && !Array.isArray(meetupSource) ? cloneJson(meetupSource) : {};
+  const people = Array.isArray(meetup.people) ? meetup.people : [];
+  const pointVersions = normalizePointVersions(meetup.pointVersions);
+  const key = membershipVersionKey(ownerUid, membershipEpoch);
+  const currentPointVersion = people.filter(point => point && point.uid === String(ownerUid)).reduce((latest, point) => Math.max(latest, Math.floor(Number(point.updatedAt) || 0)), 0);
+  const currentVersion = Math.max(Number(pointVersions[key] || 0), currentPointVersion);
+  if (timestamp <= currentVersion) return { applied: false, meetup: Object.assign({}, meetup, { people, pointVersions }) };
+  const stamped = (Array.isArray(requestedPoints) ? requestedPoints : []).map(point => Object.assign({}, point, { updatedAt: timestamp }));
+  const nextPeople = replaceOwnedMeetupPoints(people, ownerUid, ownerName, stamped);
+  pointVersions[key] = timestamp;
+  return { applied: true, meetup: Object.assign({}, meetup, { people: nextPeople, pointVersions }) };
+}
+function applyMemberLeave(stateSource, member, now = Date.now()) {
+  if (member && member.role === 'owner') throw domainError('OWNER_MUST_DISBAND', 'The room owner must disband the room instead of leaving it.');
+  const uid = String(member && member.uid || '');
+  const state = stateSource && typeof stateSource === 'object' && !Array.isArray(stateSource) ? cloneJson(stateSource) : {};
+  const meetup = state.meetup && typeof state.meetup === 'object' && !Array.isArray(state.meetup) ? state.meetup : null;
+  if (meetup) {
+    meetup.people = (Array.isArray(meetup.people) ? meetup.people : []).filter(point => point && point.uid !== uid);
+    meetup.pointVersions = normalizePointVersions(meetup.pointVersions);
+    const key = membershipVersionKey(uid, member && member.membership_epoch);
+    meetup.pointVersions[key] = Math.max(Math.floor(Number(meetup.pointVersions[key]) || 0) + 1, Math.floor(Number(now) || Date.now()));
+    if (meetup.decision && typeof meetup.decision === 'object' && !Array.isArray(meetup.decision)) {
+      meetup.decision.votes = (Array.isArray(meetup.decision.votes) ? meetup.decision.votes : []).filter(vote => vote && vote.uid !== uid);
+    }
+    state.meetup = meetup;
+  }
+  return state;
+}
+const DECISION_ACTIONS = new Set(['publishDecisionCandidates', 'setDecisionVote', 'confirmDecisionCandidate', 'reopenDecision']);
+async function executeDecisionMutation(action, payload, user) {
+  let lastConflict = null;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const { row, member, members } = await requireMembership(payload, user, false, true);
+    if (row.tool_type !== 'midpoint') throw domainError('WRONG_ROOM_TYPE', 'Shared place decisions are only available in meetup rooms.');
+    const state = cloneJson(row.state || {}); const meetup = state.meetup && typeof state.meetup === 'object' && !Array.isArray(state.meetup) ? state.meetup : { people: [] };
+    const current = normalizeDecisionState(meetup.decision, members);
+    const next = applyDecisionMutation(action, current, payload, { uid: user.uid, isOwner: member.role === 'owner' }, Date.now(), members);
+    state.meetup = Object.assign({}, meetup, { decision: next });
+    try {
+      const updated = await updateRoom(row, state, Number(row.revision || 0) + 1);
+      return publicData(updated, member, members);
+    } catch (error) {
+      if (error.code !== 'REVISION_CONFLICT' || attempt === 4) throw error;
+      lastConflict = error;
+    }
+  }
+  throw lastConflict || domainError('REVISION_CONFLICT', 'The room changed elsewhere. Refresh and try again.');
+}
+async function executeLeave(payload, user) {
+  let lastConflict = null;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const { row, member } = await requireMembership(payload, user, false, true);
+    if (member.role === 'owner') throw domainError('OWNER_MUST_DISBAND', 'The room owner must disband the room instead of leaving it.');
+    if (row.tool_type === 'midpoint') {
+      const state = applyMemberLeave(row.state || {}, member, Date.now());
+      try { await updateRoom(row, state, Number(row.revision || 0) + 1); }
+      catch (error) {
+        if (error.code !== 'REVISION_CONFLICT' || attempt === 4) throw error;
+        lastConflict = error; continue;
+      }
+    }
+    await supabaseRequest('PATCH', `/rest/v1/room_memberships?id=eq.${encodeURIComponent(member.id)}`, { active: false, left_at: nowIso(), membership_epoch: epoch() });
+    return { left: true, docId: row.id };
+  }
+  throw lastConflict || domainError('REVISION_CONFLICT', 'The room changed elsewhere. Refresh and try again.');
 }
 
 async function execute(req, action, payload, user) {
@@ -425,8 +662,13 @@ async function execute(req, action, payload, user) {
   if (action === 'join') {
     const code = cleanCode(payload.code); checkJoinRate(req, code);
     const name = cleanName(payload.name);
+    const expectedType = String(payload.type || 'auto').trim();
+    if (!['auto', 'midpoint', 'ledger'].includes(expectedType)) throw domainError('INVALID_ROOM_TYPE', 'Choose a meetup room, ledger room, or automatic room lookup.');
     const row = await getByCode(code);
     if (!row || row.status !== 'active') { noteJoinFailure(req, code); throw Object.assign(new Error('Room not found or already closed.'), { code: 'ROOM_NOT_FOUND' }); }
+    if (expectedType !== 'auto' && row.tool_type !== expectedType) throw domainError('WRONG_ROOM_TYPE', `This is a ${row.tool_type === 'ledger' ? 'ledger' : 'meetup'} code and cannot be opened here.`);
+    let activeMembers = await getMembers(row.id);
+    if (activeMembers.some(existing => existing && existing.uid !== user.uid && existing.display_name === name)) throw domainError('DUPLICATE_NAME', `Someone in this room is already using “${name}”. Choose another name.`);
     let member = await getMembership(row.id, user.uid, true);
     if (!member) {
       const previous = await getMembership(row.id, user.uid, false);
@@ -434,8 +676,11 @@ async function execute(req, action, payload, user) {
         ? await supabaseRequest('PATCH', `/rest/v1/room_memberships?id=eq.${encodeURIComponent(previous.id)}`, { display_name: name, membership_epoch: epoch(), active: true, left_at: null })
         : await supabaseRequest('POST', '/rest/v1/room_memberships', { room_id: row.id, uid: user.uid, display_name: name, role: 'member', membership_epoch: epoch(), active: true });
       member = Array.isArray(rows) && rows[0];
+    } else if (member.display_name !== name) {
+      const rows = await supabaseRequest('PATCH', `/rest/v1/room_memberships?id=eq.${encodeURIComponent(member.id)}`, { display_name: name });
+      member = Array.isArray(rows) && rows[0] || Object.assign({}, member, { display_name: name });
     }
-    const activeMembers = await getMembers(row.id);
+    activeMembers = await getMembers(row.id);
     const currentRow = row.tool_type === 'ledger' ? await persistTrustedLedgerMembers(row, activeMembers, user.uid) : row;
     return publicData(currentRow, member, activeMembers);
   }
@@ -447,14 +692,12 @@ async function execute(req, action, payload, user) {
     }
     return { rooms };
   }
-  const membershipContext = await requireMembership(payload, user, action === 'leave' || action === 'disband');
+  if (DECISION_ACTIONS.has(action)) return executeDecisionMutation(action, payload, user);
+  if (action === 'leave') return executeLeave(payload, user);
+  const membershipContext = await requireMembership(payload, user, false, MUTATION_ACTIONS.has(action));
   const { row, member, members } = membershipContext;
   if (action === 'getRoom') return publicData(row, member, members);
   if ((action === 'setMeetupPoint' || action === 'syncMeetupPoints') && row.tool_type !== 'midpoint') throw Object.assign(new Error('Starting points are only available in meetup rooms.'), { code: 'WRONG_ROOM_TYPE' });
-  if (action === 'leave') {
-    await supabaseRequest('PATCH', `/rest/v1/room_memberships?id=eq.${encodeURIComponent(member.id)}`, { active: false, left_at: nowIso(), membership_epoch: epoch() });
-    return { left: true, docId: row.id };
-  }
   if (action === 'disband') {
     if (member.role !== 'owner') throw Object.assign(new Error('Only the room owner can close this room.'), { code: 'OWNER_REQUIRED' });
     await supabaseRequest('PATCH', roomPath(row.id), { status: 'closed', closed_at: nowIso(), updated_at: nowIso() });
@@ -462,36 +705,23 @@ async function execute(req, action, payload, user) {
   }
   const state = Object.assign({}, row.state || {});
   if (action === 'setMeetupPoint') {
-    const point = Object.assign({}, payload.person || {}, { uid: user.uid, name: member.display_name });
-    if (!Number.isFinite(Number(point.lat)) || !Number.isFinite(Number(point.lng))) throw Object.assign(new Error('A valid location is required.'), { code: 'INVALID_POINT' });
     const meetup = Object.assign({}, state.meetup || {}); const people = Array.isArray(meetup.people) ? meetup.people.slice() : [];
-    const requestedId = String(point.pointId || '').trim();
-    if (requestedId && !/^[A-Za-z0-9_-]{1,80}$/.test(requestedId)) throw Object.assign(new Error('Invalid starting point identifier.'), { code: 'INVALID_POINT' });
-    const pointId = requestedId || 'legacy'; point.pointId = pointId;
-    const index = people.findIndex(item => item && item.uid === user.uid && String(item.pointId || 'legacy') === pointId); if (index >= 0) people[index] = Object.assign({}, people[index], point); else if (people.filter(item => item && item.uid === user.uid).length < 8) people.push(point); else throw Object.assign(new Error('You can add up to 8 starting points.'), { code: 'TOO_MANY_POINTS' });
-    state.meetup = Object.assign(meetup, { people });
+    const owned = people.filter(point => point && point.uid === user.uid).map(point => Object.assign({}, point));
+    let requested = owned;
+    if (payload.person == null) requested = [];
+    else {
+      const point = Object.assign({}, payload.person); const pointId = String(point.pointId || 'legacy').trim(); point.pointId = pointId;
+      const existingIndex = requested.findIndex(item => String(item.pointId || 'legacy') === pointId);
+      if (existingIndex >= 0) requested[existingIndex] = point; else requested.push(point);
+    }
+    const result = applyMeetupPointMutation(meetup, user.uid, member.display_name, payload.membershipEpoch, requested, payload.mutationAt);
+    if (!result.applied) return publicData(row, member, members);
+    state.meetup = result.meetup;
   } else if (action === 'syncMeetupPoints') {
     const meetup = Object.assign({}, state.meetup || {});
-    meetup.people = replaceOwnedMeetupPoints(meetup.people, user.uid, member.display_name, payload.points);
-    state.meetup = meetup;
-  } else if (action === 'publishDecisionCandidates') {
-    const candidates = Array.isArray(payload.candidates) ? payload.candidates.slice(0, 30) : [];
-    if (!candidates.length) throw Object.assign(new Error('At least one place is required.'), { code: 'INVALID_CANDIDATES' });
-    const meetup = Object.assign({}, state.meetup || {}); const current = Object.assign({}, meetup.decision || {}); guardRevision(row, payload);
-    meetup.decision = { roundId: epoch(), revision: Number(current.revision || 0) + 1, state: 'open', candidates, votes: [], confirmedCandidateId: '' }; state.meetup = meetup;
-  } else if (action === 'setDecisionVote') {
-    if (!['want', 'ok', 'no'].includes(payload.value) || !payload.candidateId) throw Object.assign(new Error('Invalid vote.'), { code: 'INVALID_VOTE' });
-    const meetup = Object.assign({}, state.meetup || {}); const current = Object.assign({}, meetup.decision || {}); guardRevision(row, payload);
-    const votes = Array.isArray(current.votes) ? current.votes.filter(v => !(v.uid === user.uid && v.candidateId === payload.candidateId)) : [];
-    votes.push({ uid: user.uid, candidateId: String(payload.candidateId), value: payload.value, updatedAt: Date.now() }); current.votes = votes; current.revision = Number(current.revision || 0) + 1; meetup.decision = current; state.meetup = meetup;
-  } else if (action === 'confirmDecisionCandidate') {
-    if (member.role !== 'owner') throw Object.assign(new Error('Only the room owner can confirm a place.'), { code: 'OWNER_REQUIRED' });
-    const meetup = Object.assign({}, state.meetup || {}); const current = Object.assign({}, meetup.decision || {}); guardRevision(row, payload);
-    if (!current.candidates.some(candidate => candidate && candidate.id === payload.candidateId)) throw Object.assign(new Error('That place is not in this round.'), { code: 'INVALID_CANDIDATE' });
-    current.confirmedCandidateId = String(payload.candidateId); current.state = 'confirmed'; current.revision = Number(current.revision || 0) + 1; meetup.decision = current; state.meetup = meetup;
-  } else if (action === 'reopenDecision') {
-    if (member.role !== 'owner') throw Object.assign(new Error('Only the room owner can reopen a place choice.'), { code: 'OWNER_REQUIRED' });
-    const meetup = Object.assign({}, state.meetup || {}); const current = Object.assign({}, meetup.decision || {}); current.state = 'open'; current.confirmedCandidateId = ''; current.revision = Number(current.revision || 0) + 1; meetup.decision = current; state.meetup = meetup;
+    const result = applyMeetupPointMutation(meetup, user.uid, member.display_name, payload.membershipEpoch, payload.points, payload.mutationAt);
+    if (!result.applied) return publicData(row, member, members);
+    state.meetup = result.meetup;
   } else if (action === 'syncLedger') {
     if (row.tool_type !== 'ledger') throw Object.assign(new Error('Shared ledgers are only available in ledger rooms.'), { code: 'WRONG_ROOM_TYPE' });
     const now = Date.now(); const incoming = normalizeLedger(payload.ledger, now, false);
@@ -516,10 +746,10 @@ async function handler(req, res) {
     if (!ACTIONS.has(action)) return fail(res, 400, 'ACTION_NOT_ALLOWED', 'Unsupported room action.');
     const user = await authenticate(req); const data = await execute(req, action, payload, user); return ok(res, data);
   } catch (error) {
-    const status = error.code === 'ROOMS_NOT_CONFIGURED' ? 503 : error.code === 'AUTH_REQUIRED' || error.code === 'AUTH_EXPIRED' ? 401 : error.code === 'ROOM_STORAGE_ERROR' ? 502 : error.code === 'RATE_LIMITED' ? 429 : error.code === 'REVISION_CONFLICT' ? 409 : error.code === 'ROOM_NOT_FOUND' || error.code === 'NOT_A_MEMBER' ? 404 : error.code === 'OWNER_REQUIRED' ? 403 : 400;
+    const status = error.code === 'ROOMS_NOT_CONFIGURED' ? 503 : error.code === 'AUTH_REQUIRED' || error.code === 'AUTH_EXPIRED' ? 401 : error.code === 'ROOM_STORAGE_ERROR' ? 502 : error.code === 'RATE_LIMITED' ? 429 : ['REVISION_CONFLICT', 'MEMBERSHIP_EPOCH_MISMATCH', 'DUPLICATE_NAME', 'DECISION_CONFIRMED', 'OWNER_MUST_DISBAND'].includes(error.code) ? 409 : error.code === 'ROOM_NOT_FOUND' || error.code === 'NOT_A_MEMBER' ? 404 : error.code === 'OWNER_REQUIRED' ? 403 : 400;
     return fail(res, status, error.code || 'ROOM_SERVICE_ERROR', error.message || 'Room service is unavailable.');
   }
 }
 
 module.exports = handler;
-module.exports._test = { execute, authenticate, baseState, publicData, replaceOwnedMeetupPoints, normalizeLedger, mergeLedgers, reconcileLedgerMemberships, enforceTrustedLedgerMemberUids, validateLedgerReferences };
+module.exports._test = { execute, authenticate, baseState, publicData, validateMembershipEpoch, replaceOwnedMeetupPoints, applyMeetupPointMutation, applyMemberLeave, normalizeDecisionCandidate, normalizeDecisionCandidates, normalizeDecisionState, applyDecisionMutation, normalizeLedger, mergeLedgers, reconcileLedgerMemberships, enforceTrustedLedgerMemberUids, validateLedgerReferences };
