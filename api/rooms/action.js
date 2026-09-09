@@ -319,7 +319,7 @@ function meetupPointVersion(meetupSource, uid, membershipEpoch) {
 }
 function publicData(row, member, members) {
   const toolType = row.tool_type === 'ledger' ? 'ledger' : 'midpoint';
-  const data = { docId: row.id, code: row.code, type: toolType, toolType, room: publicRoom(row, members), viewer: member ? publicMember(member, true) : null };
+  const data = { docId: row.id, code: row.code, type: toolType, toolType, updatedAt: row.updated_at || row.created_at || '', room: publicRoom(row, members), viewer: member ? publicMember(member, true) : null };
   if (toolType === 'midpoint' && member) data.currentPointVersion = meetupPointVersion(data.room.meetup, member.uid, member.membership_epoch);
   return data;
 }
@@ -697,11 +697,25 @@ async function execute(req, action, payload, user) {
   }
   if (action === 'listMyRooms') {
     const memberships = await supabaseRequest('GET', `/rest/v1/room_memberships?uid=eq.${encodeURIComponent(user.uid)}&active=eq.true&select=*`);
-    const rooms = [];
-    for (const membership of (Array.isArray(memberships) ? memberships : []).slice(0, Math.min(Number(payload.limit) || 50, 50))) {
-      const row = await getRoom(membership.room_id); if (row && row.status === 'active') rooms.push(publicData(row, membership, await getMembers(row.id)));
+    const limit = Math.max(1, Math.min(Number(payload.limit) || 50, 50));
+    const cursor = payload.cursor && typeof payload.cursor === 'object' ? payload.cursor : null;
+    const cursorUpdatedAt = typeof (cursor && cursor.updatedAt) === 'string' ? cursor.updatedAt : '';
+    const cursorDocId = typeof (cursor && cursor.docId) === 'string' ? cursor.docId : '';
+    const entries = [];
+    for (const membership of (Array.isArray(memberships) ? memberships : [])) {
+      const row = await getRoom(membership.room_id);
+      if (row && row.status === 'active') entries.push({ row, membership, updatedAt: String(row.updated_at || row.created_at || '') });
     }
-    return { rooms };
+    entries.sort((a, b) => {
+      const time = b.updatedAt.localeCompare(a.updatedAt);
+      return time || String(b.row.id).localeCompare(String(a.row.id));
+    });
+    const filtered = cursorUpdatedAt || cursorDocId ? entries.filter(entry => entry.updatedAt < cursorUpdatedAt || (entry.updatedAt === cursorUpdatedAt && String(entry.row.id) < cursorDocId)) : entries;
+    const page = filtered.slice(0, limit);
+    const rooms = [];
+    for (const entry of page) rooms.push(publicData(entry.row, entry.membership, await getMembers(entry.row.id)));
+    const last = page[page.length - 1];
+    return { rooms, hasMore: filtered.length > limit, nextCursor: filtered.length > limit && last ? { updatedAt: last.updatedAt, docId: String(last.row.id) } : null };
   }
   if (DECISION_ACTIONS.has(action)) return executeDecisionMutation(action, payload, user);
   if (action === 'leave') return executeLeave(payload, user);
