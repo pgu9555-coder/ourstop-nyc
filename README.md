@@ -31,9 +31,11 @@ Open `http://localhost:8080`.
 - A shared midpoint room or shared ledger can be created with a room code.
   Other devices can join with that code, and the shared room state is refreshed
   periodically through the Supabase-backed room gateway.
-- Trips loads every active cloud room for the signed-in anonymous browser
-  identity. Opening a saved room restores that exact meetup or ledger by its
-  document id, so creating a second ledger does not hide the first one.
+- Trips loads every active cloud room for the current Supabase identity. Guests
+  can use **Save with Google** to link Google without changing their room UID;
+  **Sign in to existing Google** is explicit and warns that guest rooms do not
+  merge. A linked account restores its active rooms on any device. The account
+  card shows the verified name/email and supports local sign-out.
 - The Share action creates an invitation URL. If the receiving browser already
   has a saved display name, it attempts to join automatically; otherwise the
   room code is prefilled on the home screen for the user to confirm.
@@ -64,10 +66,10 @@ coordinates are sent to the route provider when the user presses Calculate.
 
 ## Data and third-party services
 
-Room and ledger data are stored through the shared CloudBase room service so
-the room code works across devices. The anonymous web session is used only to
-associate a browser with its room membership; it is not a full social-account
-profile. Spinner names, food-card state, and the local fallback ledger are kept
+Room and ledger data are stored through the Supabase-backed room gateway so the
+room code works across devices. New visitors receive an anonymous Supabase
+identity; linking Google preserves that identity and its memberships. Spinner
+names, food-card state, and the local fallback ledger are kept
 under `midlane_nyc_*` local-storage keys. Existing `pintu_nyc_*` values are read
 for a gentle one-time migration, while new saves use the Midlane namespace.
 
@@ -78,10 +80,15 @@ enter sensitive information into the demo.
 
 ## Before a production launch
 
-Configure and monitor CloudBase and Google Routes, confirm provider quotas and
-terms, publish a privacy/retention/deletion policy, review room-code access and
-anonymous membership behavior, and complete accessibility, security, and
-observability checks. Keep the Google key server-side and set billing alerts.
+Configure Supabase Auth with anonymous sign-ins and Google OAuth, enable manual
+identity linking, and allow the exact production and preview redirect URLs.
+Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, and
+`ALLOWED_ORIGIN` in the hosted runtime. The publishable key may be returned to
+the browser; service-role/secret keys and Google OAuth client secrets must stay
+in Supabase/Vercel server settings. Configure and monitor Google Routes, confirm
+provider quotas and terms, publish a privacy/retention/deletion policy, review
+room-code access and anonymous membership behavior, and complete accessibility,
+security, and observability checks.
 
 ## Checks
 
@@ -89,6 +96,7 @@ Run:
 
 ```powershell
 node scripts/test-nyc.cjs
+node scripts/test-auth-ui.cjs
 node scripts/test-ledger-ui.cjs
 ```
 
