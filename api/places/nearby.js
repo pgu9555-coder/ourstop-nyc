@@ -10,11 +10,14 @@ const LEGACY_CATEGORY = 'food';
 // free-form endpoint. Keep every query server-owned so a client cannot turn q
 // into an upstream search/injection vector.
 const CATEGORY_DEFINITIONS = Object.freeze({
-  all: Object.freeze({ group: 'all', query: 'restaurant cafe shop museum' }),
-  food: Object.freeze({ group: 'food', query: 'restaurant bakery fast food deli' }),
-  coffee: Object.freeze({ group: 'coffee', query: 'cafe coffee tea' }),
-  shopping: Object.freeze({ group: 'shopping', query: 'shop mall market store' }),
-  things: Object.freeze({ group: 'things', query: 'museum attraction park cinema theatre' })
+  // Nominatim treats a space-separated string as one free-form phrase. Keep
+  // each request to a stable single term so bounded NYC searches return data;
+  // the UI can issue separate requests when the user switches categories.
+  all: Object.freeze({ group: 'all', query: 'diner' }),
+  food: Object.freeze({ group: 'food', query: 'restaurant' }),
+  coffee: Object.freeze({ group: 'coffee', query: 'cafe' }),
+  shopping: Object.freeze({ group: 'shopping', query: 'mall' }),
+  things: Object.freeze({ group: 'things', query: 'museum' })
 });
 
 function send(res, status, body) {
