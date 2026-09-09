@@ -78,6 +78,7 @@ async function main() {
     assert((await page.locator('#poi-highlights').textContent()).includes('Coffee') && (await page.locator('#poi-highlights').textContent()).includes('Shopping'), 'category highlights must summarize available places');
 
     await page.locator('[data-poi-filter="coffee"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('#pois .poi-card:not(.hidden)').length === 1 && document.querySelector('#poi-filter-status')?.textContent.includes('1 place'));
     assert.equal(await page.locator('#pois .poi-card:visible').count(), 1, 'Coffee filter must only show coffee places');
     assert((await page.locator('#poi-filter-status').textContent()).includes('1 place'));
 

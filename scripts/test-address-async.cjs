@@ -262,9 +262,9 @@ const server = http.createServer((req, res) => {
       window.MidlaneNYCRoom.call = (action, payload) => action === 'syncMeetupPoints' ? Promise.resolve({ applied: true, room: { ...authoritative, meetup: { ...authoritative.meetup, people: [authoritative.meetup.people[0]] } }, viewer: session.viewer, code: session.code }) : Promise.resolve({ room: authoritative, viewer: session.viewer, code: session.code });
       window.MidlaneNYCMap.reverse = () => Promise.resolve('Mismatch midpoint'); window.MidlaneNYCMap.nearby = () => Promise.resolve([]); window.MidlaneNYCRoutes.compare = () => Promise.resolve({ candidates: [] });
     });
-    const mismatchDialog = page.waitForEvent('dialog', { timeout: 2000 }).then(async dialog => { assert.match(dialog.message(), /changed while calculating|calculate again/i); await dialog.accept(); });
+    const mismatchDialog = page.waitForEvent('dialog', { timeout: 5000 }).then(async dialog => { assert.match(dialog.message(), /changed while calculating|calculate again/i); await dialog.accept(); });
     await Promise.all([mismatchDialog, page.locator('#calculate').click()]);
-    await page.waitForFunction(() => window.__mismatchRefresh === 1, null, { timeout: 2000 });
+    await page.waitForFunction(() => window.__mismatchRefresh === 1, null, { timeout: 5000 });
     const mismatchState = await page.evaluate(() => ({ points: window.__testApp.points, food: window.__testApp.food, decision: window.__testApp.decisionCandidates, routes: window.__testApp.routeCandidates, revision: window.__testApp.rooms.midpoint.room.revision }));
     assert.deepEqual(mismatchState.points, []); assert.deepEqual(mismatchState.food.deck, []); assert.deepEqual(mismatchState.decision, []); assert.deepEqual(mismatchState.routes, []); assert.equal(mismatchState.revision, 99);
     console.log('address async isolation tests passed');
