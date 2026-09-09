@@ -84,6 +84,9 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('#members')?.textContent.includes('Owner')); assert.equal(await page.locator('#members .member').count(), 1, 'room creator must automatically be a ledger member');
     await guestPage.goto(`http://127.0.0.1:${server.address().port}`, { waitUntil: 'domcontentloaded' }); await guestPage.locator('#home-name').fill('Guest'); await guestPage.locator('#home-code').fill(rooms[0].code); await guestPage.locator('#home-join').click(); await guestPage.waitForSelector('#ledger.active'); await guestPage.waitForFunction(() => document.querySelector('#members')?.textContent.includes('Owner') && document.querySelector('#members')?.textContent.includes('Guest')); assert.equal(await guestPage.locator('#members .member').count(), 2, 'room joiner must automatically be a ledger member');
     await page.waitForFunction(() => document.querySelector('#members')?.textContent.includes('Guest'), null, { timeout: 5000 }); await page.locator('#trip-name').fill('First NYC Trip');
+    // The ledger mirrors the Chinese app's three-pane flow: move from people
+    // to expenses before interacting with expense controls.
+    await page.locator('[data-ledger-next="expenses"]').click(); await page.waitForFunction(() => document.querySelector('#ledger-expenses')?.hidden === false);
     const members = rooms[0].ledger.members; const owner = members.find(member => member.name === 'Owner'); const friend = members.find(member => member.name === 'Guest'); assert(owner && friend);
     await page.locator(`[data-split-member="${friend.id}"]`).click(); await page.locator('#expense-note').fill('Dinner'); await page.locator('#expense-amount').fill('24'); await page.locator('#save-expense').click(); await page.waitForTimeout(750);
     assert.equal(rooms[0].ledger.expenses.length, 1); assert.deepStrictEqual(rooms[0].ledger.expenses[0].splitIds, [owner.id]);

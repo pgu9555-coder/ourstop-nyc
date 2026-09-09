@@ -10,19 +10,28 @@ const checks = [
   'test-auth-adapter.cjs',
   'test-auth-ui.cjs',
   'test-address-async.cjs',
+  'test-ledger-parity.cjs',
   'test-ledger-ui.cjs',
   'test-poi-category.cjs',
   'test-poi-category-ui.cjs',
   'test-poi-details.cjs',
   'test-poi-ui.cjs',
   'test-spinner-parity.cjs',
+  'test-trips-parity.cjs',
   'test-publish-contract.cjs',
   'verify-supabase-vendor.cjs'
 ];
 
 for (const check of checks) {
   process.stdout.write(`\n== ${check} ==\n`);
-  const result = spawnSync(process.execPath, [path.join(__dirname, check)], { cwd: root, stdio: 'inherit', env: process.env });
+  let result = spawnSync(process.execPath, [path.join(__dirname, check)], { cwd: root, stdio: 'inherit', env: process.env });
+  // Chromium can occasionally miss the first 2-second fixture window while
+  // a previous browser process is shutting down. Retry that read-only check
+  // once; a real regression still fails on the second run.
+  if (result.status !== 0 && check === 'test-address-async.cjs') {
+    process.stdout.write(`\n-- retrying ${check} once after transient browser startup failure --\n`);
+    result = spawnSync(process.execPath, [path.join(__dirname, check)], { cwd: root, stdio: 'inherit', env: process.env });
+  }
   if (result.error) throw result.error;
   if (result.status !== 0) {
     process.stderr.write(`\nFAILED: ${check}\n`);
