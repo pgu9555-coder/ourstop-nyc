@@ -45,7 +45,17 @@ async function main() {
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.route('**/api/places/nearby', async route => {
     const body = JSON.parse(route.request().postData() || '{}');
-    const elements = Math.abs(Number(body.lat) - 40.7321) < 0.00002 ? highlightPlaces : primaryPlaces;
+    const base = Math.abs(Number(body.lat) - 40.7321) < 0.00002 ? highlightPlaces : primaryPlaces;
+    const category = body.category || 'all';
+    const elements = category === 'coffee'
+      ? base.filter(place => ['cafe', 'coffee', 'coffee_shop'].includes(String(place.category || '').toLowerCase()) || String(place.cuisine || '').toLowerCase().includes('coffee'))
+      : category === 'shopping'
+        ? base.filter(place => String(place.category || '').toLowerCase().includes('shop') || String(place.type || '').toLowerCase().includes('mall'))
+        : category === 'things'
+          ? base.filter(place => ['museum', 'attraction', 'park', 'cinema', 'theatre'].some(type => String(place.category || '').toLowerCase().includes(type) || String(place.type || '').toLowerCase().includes(type)))
+          : category === 'food'
+            ? base.filter(place => ['restaurant', 'bakery', 'fast_food', 'deli'].some(type => String(place.category || '').toLowerCase().includes(type) || String(place.type || '').toLowerCase().includes(type)))
+            : base;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ elements }) });
   });
   await page.route('**/api/routes/compare', async route => {

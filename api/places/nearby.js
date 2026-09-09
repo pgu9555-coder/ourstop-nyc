@@ -5,6 +5,17 @@ const MAX_BODY = 8 * 1024;
 const MAX_UPSTREAM = 1024 * 1024;
 const DEFAULT_RADIUS = 1400;
 const MAX_RADIUS = 2000;
+const LEGACY_CATEGORY = 'food';
+// Nominatim does not expose an arbitrary OSM-tag search interface through its
+// free-form endpoint. Keep every query server-owned so a client cannot turn q
+// into an upstream search/injection vector.
+const CATEGORY_DEFINITIONS = Object.freeze({
+  all: Object.freeze({ group: 'all', query: 'restaurant cafe shop museum' }),
+  food: Object.freeze({ group: 'food', query: 'restaurant bakery fast food deli' }),
+  coffee: Object.freeze({ group: 'coffee', query: 'cafe coffee tea' }),
+  shopping: Object.freeze({ group: 'shopping', query: 'shop mall market store' }),
+  things: Object.freeze({ group: 'things', query: 'museum attraction park cinema theatre' })
+});
 
 function send(res, status, body) {
   res.statusCode = status;
@@ -51,6 +62,25 @@ function safeHttpUrl(value) {
 function optionalNumber(value, min, max) {
   const number = Number(value);
   return Number.isFinite(number) && number >= min && number <= max ? number : null;
+}
+
+function categorySelection(payload) {
+  const hasCategory = Object.prototype.hasOwnProperty.call(payload, 'category');
+  const hasFilter = Object.prototype.hasOwnProperty.call(payload, 'filter');
+  if (!hasCategory && !hasFilter) {
+    return { key: LEGACY_CATEGORY, group: CATEGORY_DEFINITIONS[LEGACY_CATEGORY].group, query: 'restaurant' };
+  }
+  const read = value => {
+    if (typeof value !== 'string') return null;
+    const key = value.trim().toLowerCase();
+    return Object.prototype.hasOwnProperty.call(CATEGORY_DEFINITIONS, key) ? key : null;
+  };
+  const category = hasCategory ? read(payload.category) : null;
+  const filter = hasFilter ? read(payload.filter) : null;
+  if ((hasCategory && !category) || (hasFilter && !filter) || (category && filter && category !== filter)) return null;
+  const key = category || filter;
+  const definition = CATEGORY_DEFINITIONS[key];
+  return { key, group: definition.group, query: definition.query };
 }
 
 function haversineMeters(aLat, aLng, bLat, bLng) {
@@ -146,6 +176,8 @@ async function handler(req, res) {
     const raw = await readBody(req);
     if (raw.length > MAX_BODY) return send(res, 413, { ok: false, code: 'REQUEST_TOO_LARGE', message: 'Request is too large.' });
     const payload = raw ? JSON.parse(raw) : {};
+    const selection = categorySelection(payload);
+    if (!selection) return send(res, 400, { ok: false, code: 'INVALID_CATEGORY', message: 'Use one supported nearby category.' });
     const lat = numberInRange(payload.lat, 40.4, 41.2);
     const lng = numberInRange(payload.lng, -74.4, -73.5);
     const radius = numberInRange(payload.radius || DEFAULT_RADIUS, 100, MAX_RADIUS);
@@ -154,7 +186,7 @@ async function handler(req, res) {
     const lngDelta = radius / (111320 * Math.max(0.2, Math.cos(lat * Math.PI / 180)));
     const params = new URLSearchParams({
       format: 'jsonv2',
-      q: 'restaurant',
+      q: selection.query,
       viewbox: `${lng - lngDelta},${lat + latDelta},${lng + lngDelta},${lat - latDelta}`,
       bounded: '1',
       limit: '18',
@@ -182,7 +214,7 @@ async function handler(req, res) {
     let data;
     try { data = JSON.parse(text); } catch (_) { return send(res, 502, { ok: false, code: 'PLACES_INVALID_RESPONSE', message: 'Nearby places returned invalid data.' }); }
     const elements = normalizeNominatimPlaces(data, lat, lng);
-    return send(res, 200, { elements });
+    return send(res, 200, { elements, category: selection.key, group: selection.group });
   } catch (error) {
     const code = error.code === 'REQUEST_TOO_LARGE' ? 'REQUEST_TOO_LARGE' : error.name === 'AbortError' ? 'PLACES_TIMEOUT' : error instanceof SyntaxError ? 'INVALID_JSON' : 'PLACES_SERVICE_ERROR';
     const status = code === 'REQUEST_TOO_LARGE' ? 413 : code === 'INVALID_JSON' ? 400 : 502;
@@ -191,4 +223,4 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-module.exports._test = { numberInRange, normalizeNominatimPlace, normalizeNominatimPlaces, safeHttpUrl, haversineMeters, MAX_BODY, MAX_UPSTREAM };
+module.exports._test = { numberInRange, normalizeNominatimPlace, normalizeNominatimPlaces, safeHttpUrl, haversineMeters, categorySelection, CATEGORY_DEFINITIONS, MAX_BODY, MAX_UPSTREAM };
