@@ -4,6 +4,8 @@
   "version": "1.0.0",
   "scripts": {
     "test": "node scripts/test-nyc.cjs",
+    "test:all": "node scripts/test-all.cjs",
+    "test:live": "node scripts/test-live-all.cjs",
     "test:auth": "node scripts/test-auth-adapter.cjs",
     "test:auth-ui": "node scripts/test-auth-ui.cjs",
     "verify:supabase": "node scripts/verify-supabase-vendor.cjs",
