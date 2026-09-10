@@ -73,8 +73,12 @@ async function main() {
     await page.locator('#calculate').click();
     await page.waitForSelector('#pois .poi-card');
 
+    assert.equal(await page.locator('.mode-tabs').isVisible(), false, 'route mode tabs must stay out of the nearby-place view');
+    assert.equal(await page.locator('#route-status').isVisible(), false, 'route status must stay out of the nearby-place view');
+    assert.equal(await page.locator('#route-results').isVisible(), false, 'per-candidate subway/taxi cards must stay out of the nearby-place view');
     assert.equal(await page.locator('#poi-filters [data-poi-filter]').count(), 5, 'nearby results need All/Food/Coffee/Shopping/Things to do filters');
     assert.equal(await page.locator('#pois .poi-card').count(), 4, 'every returned nearby place must render');
+    assert.equal(await page.locator('#pois .poi-icon').count(), 4, 'every nearby place must render a category icon');
     assert((await page.locator('#poi-highlights').textContent()).includes('Coffee') && (await page.locator('#poi-highlights').textContent()).includes('Shopping'), 'category highlights must summarize available places');
 
     await page.locator('[data-poi-filter="coffee"]').click();
