@@ -5,11 +5,11 @@ const path = require('path');
 const SITE_ASSETS = Object.freeze([
   Object.freeze({ source: 'index.html', route: '/', type: 'text/html; charset=utf-8', cache: 'no-cache' }),
   Object.freeze({ source: 'index.html', route: '/index.html', type: 'text/html; charset=utf-8', cache: 'no-cache' }),
-  Object.freeze({ source: 'nyc-core.js', route: '/nyc-core.js', type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }),
-  Object.freeze({ source: 'nyc-map-adapter.js', route: '/nyc-map-adapter.js', type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }),
-  Object.freeze({ source: 'nyc-route-adapter.js', route: '/nyc-route-adapter.js', type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }),
-  Object.freeze({ source: 'nyc-room-adapter.js', route: '/nyc-room-adapter.js', type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }),
-  Object.freeze({ source: 'nyc-auth-adapter.js', route: '/nyc-auth-adapter.js', type: 'text/javascript; charset=utf-8', cache: 'public, max-age=300' }),
+  Object.freeze({ source: 'nyc-core.js', route: '/nyc-core.js', type: 'text/javascript; charset=utf-8', cache: 'no-cache' }),
+  Object.freeze({ source: 'nyc-map-adapter.js', route: '/nyc-map-adapter.js', type: 'text/javascript; charset=utf-8', cache: 'no-cache' }),
+  Object.freeze({ source: 'nyc-route-adapter.js', route: '/nyc-route-adapter.js', type: 'text/javascript; charset=utf-8', cache: 'no-cache' }),
+  Object.freeze({ source: 'nyc-room-adapter.js', route: '/nyc-room-adapter.js', type: 'text/javascript; charset=utf-8', cache: 'no-cache' }),
+  Object.freeze({ source: 'nyc-auth-adapter.js', route: '/nyc-auth-adapter.js', type: 'text/javascript; charset=utf-8', cache: 'no-cache' }),
   Object.freeze({ source: 'vendor/supabase.js', route: '/vendor/supabase.js', type: 'text/javascript; charset=utf-8', cache: 'public, max-age=31536000, immutable' }),
 ]);
 

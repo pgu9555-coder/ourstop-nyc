@@ -9,7 +9,8 @@ const adapterSource = fs.readFileSync(path.join(root, 'nyc-map-adapter.js'), 'ut
 assert(!/activeAutocomplete/.test(adapterSource), 'map adapter must not own a global autocomplete abort controller');
 assert(/autocomplete\s*:\s*autocomplete/.test(adapterSource) && /options/.test(adapterSource), 'autocomplete must expose caller-owned cancellation');
 const server = http.createServer((req, res) => {
-  const file = req.url === '/' ? 'index.html' : req.url.slice(1);
+  const pathname = new URL(req.url, 'http://localhost').pathname;
+  const file = pathname === '/' ? 'index.html' : pathname.slice(1);
   const allowed = new Set(['index.html', 'nyc-core.js', 'nyc-map-adapter.js', 'nyc-room-adapter.js', 'nyc-route-adapter.js']);
   if (!allowed.has(file)) { res.statusCode = 404; return res.end('Not found'); }
   res.setHeader('content-type', file.endsWith('.js') ? 'text/javascript' : 'text/html');
