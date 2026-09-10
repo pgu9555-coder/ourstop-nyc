@@ -1,6 +1,6 @@
 /* NYC-only prototype map boundary. Substitute production providers here, not in UI code. */
 (function(global){'use strict';
-  var CONFIG={autocomplete:'https://geosearch.planninglabs.nyc/v2/autocomplete',search:'https://geosearch.planninglabs.nyc/v2/search',tileUrl:'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',nearby:'/api/places/nearby'};
+  var CONFIG={autocomplete:'https://geosearch.planninglabs.nyc/v2/autocomplete',search:'https://geosearch.planninglabs.nyc/v2/search',tileUrl:'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',nearby:'/api/places/nearby',locationTimeoutMs:12000};
   function asPoint(feature){var c=(feature.geometry&&feature.geometry.coordinates)||[],p=feature.properties||{};return {lat:+c[1],lng:+c[0],label:p.label||p.name||'',detail:p.borough||p.locality||'New York City'};}
   async function getJson(url,signal){var r=await fetch(url,{headers:{Accept:'application/json'},signal:signal});if(!r.ok)throw Error('NYC address service is unavailable.');return r.json();}
   async function autocomplete(text,options){options=options||{};if(!text||text.trim().length<2)return [];try{var data=await getJson(CONFIG.autocomplete+'?text='+encodeURIComponent(text)+'&size=6',options.signal);return (data.features||[]).map(asPoint).filter(function(p){return isFinite(p.lat)&&isFinite(p.lng);});}catch(e){if(e.name==='AbortError')return [];return [];}}

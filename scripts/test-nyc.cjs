@@ -26,6 +26,8 @@ const newKeys=[...html.matchAll(/midlane_[a-z0-9_]+/g)].map(m=>m[0]); assert(new
 assert(/LEGACY_KEYS/.test(html)&&/pintu_nyc_trips_v1/.test(html),'legacy local storage migration missing');
 assert(/syncSelected\(h,/.test(html),'selecting a shared meetup address must sync it immediately with the row guard');
 assert(/syncSelected\(\{lat:p\.lat,lng:p\.lng,label\},token,label\)/.test(html),'using current location in a shared meetup must sync it immediately');
+assert(/dataset\.pointId=seed\.pointId\|\|`draft-/.test(html),'starting point rows must keep a stable client point ID before the first sync');
+assert(/dataset\.locationPending/.test(html)&&/locationTimeoutMs/.test(adapter),'location lookup must survive WebView hangs and room refreshes');
 assert(/setInterval\(refreshVisibleRoom,2500\)/.test(html),'visible shared rooms must refresh promptly');
 assert(/refreshSeq:\{midpoint:0,ledger:0\}/.test(html)&&/sequence!==app\.refreshSeq\[type\]/.test(html),'stale room refresh responses must not overwrite newer state');
 assert(/function roomFingerprint\(room\)/.test(html)&&/if\(!changed\)return/.test(html),'unchanged polling responses must not rebuild interactive controls');

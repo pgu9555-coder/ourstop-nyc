@@ -79,6 +79,12 @@ const server = http.createServer((req, res) => {
     await a.locator('xpath=..').locator('.locate').click(); await page.waitForTimeout(20); await a.fill('Typed while reversing'); await page.evaluate(() => window.__resolveReverse('Located stale'));
     await page.waitForTimeout(50); assert.equal(await a.inputValue(), 'Typed while reversing'); assert.equal(await a.getAttribute('data-lat'), null);
 
+    // A WebView can leave getCurrentPosition pending forever; the row must not stay in the loading label.
+    await page.evaluate(() => { window.MidlaneNYCMap.CONFIG.locationTimeoutMs = 1000; window.MidlaneNYCMap.locate = () => new Promise(() => {}); });
+    await a.locator('xpath=..').locator('.locate').click();
+    await page.waitForFunction(() => document.querySelector('#places .place-block input')?.value !== 'Finding your location…', null, { timeout: 2_000 });
+    assert.notEqual(await a.inputValue(), 'Finding your location…', 'location watchdog must clear a permanently pending request');
+
     // Calculate must discard a completed point set when reverse geocoding is still pending.
     await page.evaluate(() => {
       const rows = [...document.querySelectorAll('#places .place-block input')];
