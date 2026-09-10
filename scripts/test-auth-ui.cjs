@@ -6,6 +6,7 @@ const path = require('path');
 const vm = require('vm');
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+assert.match(html, /id="account-card"[^>]*\bhidden\b/, 'login card must stay hidden in guest-first mode');
 const inline = html.match(/<script>\s*addEventListener\('DOMContentLoaded',[\s\S]*?<\/script>/)[0].replace(/^<script>|<\/script>$/g, '');
 
 class Element {
