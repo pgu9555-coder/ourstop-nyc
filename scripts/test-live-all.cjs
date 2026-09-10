@@ -73,7 +73,7 @@ async function main() {
     await owner.waitForFunction(() => document.querySelector('#route-status')?.textContent.includes('Live estimates') && document.querySelectorAll('#route-results .route-card').length > 0, null, { timeout: 30000 });
     assert.equal(await owner.locator('.mode-tabs').isVisible(), false, 'route mode tabs must stay out of the nearby-place view');
     assert.equal(await owner.locator('#route-results').isVisible(), false, 'per-candidate subway/taxi cards must stay out of the nearby-place view');
-    assert.equal(await owner.locator('#pois .poi-icon').count(), await owner.locator('#pois .poi-card').count(), 'every live nearby place must render a category icon');
+    assert.equal(await owner.locator('#pois .poi-summary > .poi-icon').count(), await owner.locator('#pois .poi-card').count(), 'every live nearby place must render a category icon');
     record('midpoint nearby places with hidden route detail and icons');
     if (process.env.MIDLANE_SCREENSHOT_PATH) { fs.mkdirSync(path.dirname(process.env.MIDLANE_SCREENSHOT_PATH), { recursive: true }); await owner.screenshot({ path: process.env.MIDLANE_SCREENSHOT_PATH, fullPage: true }); }
     const decisionSnapshot=(await call(owner,'getRoom',{docId:midpoint.docId,membershipEpoch:midpoint.viewer.membershipEpoch})).room.meetup.decision,decisionCandidateId=decisionSnapshot.candidates[0].id,sharedDecisionBase={docId:midpoint.docId,roundId:decisionSnapshot.roundId,revision:decisionSnapshot.revision,candidateId:decisionCandidateId};
