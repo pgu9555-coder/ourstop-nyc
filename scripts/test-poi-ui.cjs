@@ -79,6 +79,8 @@ async function main() {
     assert.equal(await page.locator('#poi-filters [data-poi-filter]').count(), 5, 'nearby results need All/Food/Coffee/Shopping/Things to do filters');
     assert.equal(await page.locator('#pois .poi-card').count(), 4, 'every returned nearby place must render');
     assert.equal(await page.locator('#pois .poi-icon').count(), 4, 'every nearby place must render a category icon');
+    assert.equal(await page.locator('#pois .poi-card').nth(1).locator('.poi-icon').textContent(), '🍽️', 'restaurant nearby places must use a restaurant icon');
+    assert((await page.locator('#pois .poi-card').nth(1).locator('.poi-icon').getAttribute('class')).includes('poi-icon-restaurant'), 'restaurant icon must use the restaurant visual tone');
     assert((await page.locator('#poi-highlights').textContent()).includes('Coffee') && (await page.locator('#poi-highlights').textContent()).includes('Shopping'), 'category highlights must summarize available places');
 
     await page.locator('[data-poi-filter="coffee"]').click();
