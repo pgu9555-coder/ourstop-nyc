@@ -168,6 +168,24 @@ async function main() {
     await page.locator('#food-reset').click();
     assert.equal((await page.locator('#food-progress').textContent()).trim(), '1 / 4');
 
+    topCard = page.locator('#food-card .food-choice-card').last();
+    await topCard.locator('[data-flip-card]').click();
+    assert(await topCard.locator('.food-card-inner').evaluate(inner => inner.classList.contains('flipped')), 'card must be flipped before testing back-face swipe');
+    await topCard.evaluate(card => {
+      const rect = card.getBoundingClientRect();
+      const y = rect.top + rect.height * 0.55;
+      const startX = rect.left + rect.width * 0.75;
+      const endX = rect.left + rect.width * 0.2;
+      const pointer = (type, clientX, buttons) => card.dispatchEvent(new PointerEvent(type, { pointerId: 8, pointerType: 'touch', isPrimary: true, clientX, clientY: y, buttons, bubbles: true, cancelable: true }));
+      pointer('pointerdown', startX, 1);
+      pointer('pointermove', endX, 1);
+      pointer('pointerup', endX, 0);
+    });
+    await page.waitForFunction(() => document.querySelector('#food-progress')?.textContent.trim() === '2 / 4');
+    assert(!(await page.locator('#food-saved').textContent()).includes('Hudson Coffee'), 'a back-face left swipe must pass the current place');
+    await page.locator('#food-reset').click();
+    assert.equal((await page.locator('#food-progress').textContent()).trim(), '1 / 4');
+
     for (const width of [320, 360, 390, 430, 768]) {
       await page.setViewportSize({ width, height: 844 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, `POI and blind-box UI must not overflow horizontally at ${width}px`);
