@@ -106,6 +106,13 @@ async function main() {
     assert.equal(await page.locator('#food-card .food-choice-card').count(), 3, 'blind box must show a three-card stack');
     let topCard = page.locator('#food-card .food-choice-card').last();
     assert.equal(await topCard.evaluate(card => getComputedStyle(card).touchAction), 'pan-y', 'horizontal swipe cards must preserve vertical page scrolling on touch');
+    const flipButton = topCard.locator('[data-flip-card]');
+    assert.equal(await flipButton.count(), 1, 'current place card must expose a visible flip control');
+    assert.equal(await flipButton.isVisible(), true, 'flip control must be visible on the card front');
+    await flipButton.click();
+    assert(await topCard.locator('.food-card-inner').evaluate(inner => inner.classList.contains('flipped')), 'Flip control must flip the current place card');
+    await topCard.press('Enter');
+    assert.equal(await topCard.locator('.food-card-inner').evaluate(inner => inner.classList.contains('flipped')), false, 'Enter must flip the current place card back');
     await topCard.press('Enter');
     assert(await topCard.locator('.food-card-inner').evaluate(inner => inner.classList.contains('flipped')), 'Enter must flip the current place card');
     assert((await topCard.locator('.food-card-back').textContent()).includes('10 Hudson Street'));
