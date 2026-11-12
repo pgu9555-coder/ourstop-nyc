@@ -33,15 +33,6 @@
       ]
     },
     {
-      "source": "/tiles/(.*)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=86400"
-        }
-      ]
-    },
-    {
       "source": "/data/places/(.*)",
       "headers": [
         {
@@ -49,12 +40,6 @@
           "value": "public, max-age=86400"
         }
       ]
-    }
-  ],
-  "rewrites": [
-    {
-      "source": "/tiles/:path*",
-      "destination": "https://tile.openstreetmap.org/:path*"
     }
   ]
 }
