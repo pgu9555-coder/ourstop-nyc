@@ -1,18 +1,10 @@
 {
-  "name": "midlane-nyc",
+  "name": "pintu-nyc",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
+  "description": "The fair place to meet in NYC: subway-fair meetup stops, group place voting, NYC bill split.",
   "scripts": {
-    "test": "node scripts/test-nyc.cjs",
-    "test:all": "node scripts/test-all.cjs",
-    "test:live": "node scripts/test-live-all.cjs",
-    "test:auth": "node scripts/test-auth-adapter.cjs",
-    "test:auth-ui": "node scripts/test-auth-ui.cjs",
-    "verify:supabase": "node scripts/verify-supabase-vendor.cjs",
-    "build": "node scripts/build-site.cjs",
-    "vercel-build": "node scripts/build-vercel.cjs"
-  },
-  "dependencies": {
-    "@supabase/supabase-js": "2.49.1"
+    "test": "node tests/run.js",
+    "vercel-build": "node scripts/build-dist.cjs"
   }
 }

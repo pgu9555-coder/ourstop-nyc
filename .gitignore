@@ -1,3 +1,2 @@
 dist/
-site.tar.gz
-test-results/
+node_modules/

@@ -1,135 +1,105 @@
-# Midlane NYC
+# Pintu NYC
 
-**Find the middle. Split the rest.**
+The fair place to meet in New York. Everyone adds where they're coming from;
+Pintu finds the subway stop where nobody's trip is long, the group swipes on
+places nearby, and the bill gets split with NYC tax, tip and Venmo links.
 
-Midlane NYC is the English-language New York version of Pintu. The page keeps
-the same core flows—meet in the middle, decision spinner, food picks, shared
-rooms, and group ledger—while using NYC address search, USD formatting, and
-NYC-oriented route information.
+Plain HTML/CSS/JS — no build step. Open it from any static web server.
 
-## Run locally
+## What's here
 
-Serve this directory over HTTP. Browser location requires either a secure
-context or `localhost`.
+| Path | What it is |
+|---|---|
+| `index.html`, `css/app.css`, `js/app.js` | The app |
+| `js/subway.js` | Travel-time engine: walk + wait + ride + transfers, fairest-stop ranking |
+| `js/split.js` | Bill math in integer cents (always adds up exactly) |
+| `js/places.js` | Free address search (Nominatim) and nearby places (Overpass), both OpenStreetMap |
+| `js/store.js` | Supabase real-time rooms, or local mode when no keys are set |
+| `js/config.js` | Your Supabase URL and anon key |
+| `data/subway.json` | Station graph built from MTA schedules (57 KB) |
+| `data/venues.json` | Places to eat within ~10 min of each station (NYC DOHMH data) |
+| `scripts/build_venues.py` | Rebuilds `data/venues.json` from NYC Open Data |
+| `tests/run.js` | Travel-time, ranking and bill-split tests: `node tests/run.js` |
+| `scripts/build_subway.py` | Rebuilds `data/subway.json` from the MTA GTFS feed |
+| `supabase/schema.sql` | Tables, access policies and realtime setup |
+| `vercel.json`, `scripts/build-dist.cjs` | Vercel build and security headers |
+| `vendor/` | Leaflet 1.9.4 and supabase-js 2.45.4 (so nothing loads from a CDN) |
 
-```powershell
-cd C:\Users\BitAltas\Documents\Codex\2026-07-15\si-ka\pintu-nyc
-node scripts/serve.cjs
+## Run it locally
+
+```bash
+python3 -m http.server 8000
+# open http://localhost:8000
 ```
 
-Open `http://localhost:8080`.
+With `js/config.js` empty it runs in **local mode**: rooms live in that one
+browser, and tabs of it sync live — fine for a demo.
 
-## Current product behavior
+## Turn on real-time rooms (Supabase)
 
-- Address autocomplete and geocoding use NYC Planning Labs GeoSearch.
-- The midpoint flow accepts each person's starting point, shows nearby places,
-  and ranks candidate meeting points by a fairness score.
-- Each candidate can be compared in three modes: Balanced, Subway, or Taxi.
-  Subway results include estimated duration, transfers, and available line
-  names. Taxi results include estimated duration and a clearly labelled NYC
-  planning price range; they are not Uber/Lyft quotes.
-- A shared midpoint room or shared ledger can be created with a room code.
-  Other devices can join with that code, and the shared room state is refreshed
-  periodically through the Supabase-backed room gateway.
-- Trips loads every active cloud room for the current Supabase identity. Guests
-  can use **Save with Google** to link Google without changing their room UID;
-  **Sign in to existing Google** is explicit and warns that guest rooms do not
-  merge. A linked account restores its active rooms on any device. The account
-  card shows the verified name/email and supports local sign-out.
-- The Share action creates an invitation URL. If the receiving browser already
-  has a saved display name, it attempts to join automatically; otherwise the
-  room code is prefilled on the home screen for the user to confirm.
-- The decision spinner starts empty. Food cards are built from the latest
-  nearby-place search and can be passed or saved. Ledger amounts are stored as
-  integer cents. Each expense has a stable id, an explicit payer, and an
-  explicit set of people sharing it. Concurrent room edits are merged per
-  member and per expense; deletion tombstones prevent stale browsers from
-  bringing removed records back. Settlement is calculated locally from the
-  merged shared ledger.
+1. Create a free project at supabase.com.
+2. SQL Editor → New query → paste `supabase/schema.sql` → Run.
+3. Project Settings → API → copy the **Project URL** and the **anon public** key
+   into `js/config.js`.
 
-## Route configuration
+Rooms work like a shared link: anyone with the 6-character code can read and
+edit that room, without signing in. That's the same trade-off as the Chinese
+version's open `rooms` collection; add Supabase Auth later if you need more.
 
-`POST /api/routes/compare` is a server-side boundary around Google Routes API.
-The browser never receives the provider key. Set the hosted runtime value
-`GOOGLE_MAPS_API_KEY` before deploying to enable live route comparison.
+## Deploy
 
-The endpoint intentionally rejects oversized requests, more than eight origins
-or four candidate destinations, and coordinates outside a broad New York
-metropolitan-area boundary. These limits prevent an accidental or abusive
-request from multiplying Google Routes billing. If the key is not configured,
-the UI still shows the geometric midpoint and nearby places but reports that
-live subway/taxi data is unavailable; it never invents travel times or prices.
+Live at https://pintu-nyc.vercel.app — Vercel builds on every push to `main`
+(`npm run vercel-build` copies the static files to `dist/`; see `vercel.json`,
+which also sets a Content-Security-Policy allowing only the map tiles,
+OpenStreetMap services and Supabase the app uses). Any static host works.
 
-Google Routes usage may incur charges and requires the appropriate Google Cloud
-project, API enablement, billing account, and usage limits. Starting-point
-coordinates are sent to the route provider when the user presses Calculate.
+The earlier Midlane NYC version is kept on the `midlane-backup` branch.
 
-## Data and third-party services
+## Refresh the subway data
 
-Room and ledger data are stored through the Supabase-backed room gateway so the
-room code works across devices. New visitors receive an anonymous Supabase
-identity; linking Google preserves that identity and its memberships. Spinner
-names, food-card state, and the local fallback ledger are kept
-under `midlane_nyc_*` local-storage keys. Existing `pintu_nyc_*` values are read
-for a gentle one-time migration, while new saves use the Midlane namespace.
+MTA publishes new schedules a few times a year (current data is valid through
+the date shown in the app footer).
 
-Typed addresses go to NYC Planning Labs GeoSearch, map tiles come from
-OpenStreetMap, and nearby-place queries use the public Overpass API. Browser
-location is requested only after the user presses the location control. Do not
-enter sensitive information into the demo.
-
-## Before a production launch
-
-Configure Supabase Auth with anonymous sign-ins and Google OAuth, enable manual
-identity linking, and allow the exact production and preview redirect URLs.
-Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, and
-`ALLOWED_ORIGIN` in the hosted runtime. The publishable key may be returned to
-the browser; service-role/secret keys and Google OAuth client secrets must stay
-in Supabase/Vercel server settings. Configure and monitor Google Routes, confirm
-provider quotas and terms, publish a privacy/retention/deletion policy, review
-room-code access and anonymous membership behavior, and complete accessibility,
-security, and observability checks.
-
-## Checks
-
-Run:
-
-```powershell
-node scripts/test-nyc.cjs
-node scripts/test-auth-ui.cjs
-node scripts/test-ledger-ui.cjs
+```bash
+curl -O https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip
+unzip gtfs_subway.zip -d gtfs
+python3 scripts/build_subway.py gtfs data/subway.json
 ```
 
-The check covers asset packaging, branding and storage namespacing, shared-room
-create/join/list payloads, invitation auto-join wiring, multi-point meetup
-state, concurrent ledger merge and tombstones, selected-member expense splits,
-multi-room Trips wiring, spinner guards, taxi/subway scoring, route-adapter
-behavior, request limits, the unconfigured route response, static-worker
-routes, and JavaScript syntax.
+## How "fair" is calculated
 
-The ledger UI check runs the real page in a local browser against an in-memory
-room service. It verifies automatic creator membership, selected-member
-splitting, two separately recoverable ledger rooms, and exact room restoration.
+For each person, Pintu finds the fastest trip to every station: walk to a
+nearby station, wait (half the line's midday headway plus a minute), ride,
+and transfer (MTA transfer walking time plus the next line's wait). Short
+trips may be walked instead.
 
-`node scripts/test-live-all.cjs` is the production two-browser exercise. It
-creates and joins both room types, performs simultaneous ledger writes from two
-sessions, verifies selected split members and deletion propagation, creates a
-second ledger, restores the first from Trips, and then cleans up its test rooms.
+Then Pintu looks for stops that are fair **and** worth going to:
 
-## Hosted preview build
+1. Find the fairest possible stop (shortest longest-trip in the group).
+2. Keep stops whose longest trip is within 5 minutes of that (widening to
+   10, 15, 25 if needed) and that have at least 40 places to eat nearby.
+3. Rank those by liveliness — more places is better, but past 150 a stop
+   is "lively enough" — minus about one step per 7 extra minutes.
+4. Keep the top three at least 900 m apart so they're different neighborhoods.
 
-Run `node scripts/package-site.cjs` to build the self-contained Cloudflare
-Worker, include the source commit in the archive, invoke the official Sites
-packaging helper, and verify `site.tar.gz`. Generated output is intentionally
-excluded from Git.
+So two friends in LIC and Forest Hills get Jackson Heights, not a quiet
+stop that happens to be a minute fairer, and not Midtown. Without
+`data/venues.json` the app falls back to time-only ranking. Times are
+schedule-based estimates, not live service.
 
-## Vercel deployment
+## Refresh the restaurant counts
 
-The repository is also Vercel-compatible: `index.html` and the JavaScript
-adapters are served as static assets, while `api/routes/compare.js` is a Node
-Serverless Function. Import the repository into Vercel with the project root
-set to this directory; `vercel.json` runs `npm run vercel-build` and publishes
-the generated `dist` directory. Keep the framework preset as **Other**, and add the
-server-only environment variable `GOOGLE_MAPS_API_KEY`. No key is bundled into
-the browser assets. The function preserves the same request-size, origin and
-candidate limits as the Cloudflare Worker route.
+```bash
+python3 scripts/build_venues.py data/subway.json data/venues.json
+```
+
+Needs network access to data.cityofnewyork.us.
+
+## Data and credits
+
+- Subway schedules: MTA GTFS (public).
+- Restaurant counts: NYC DOHMH Restaurant Inspection Results (NYC Open Data).
+- Map tiles: © OpenStreetMap contributors © CARTO.
+- Addresses and places: OpenStreetMap via Nominatim and Overpass. Both are
+  free, rate-limited public services; switch to a paid provider (or your own
+  instance) before heavy traffic.
