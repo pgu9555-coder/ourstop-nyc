@@ -53,8 +53,8 @@
   ],
   "rewrites": [
     {
-      "source": "/tiles/:z/:x/:y.png",
-      "destination": "https://tile.openstreetmap.org/:z/:x/:y.png"
+      "source": "/tiles/:path*",
+      "destination": "https://tile.openstreetmap.org/:path*"
     }
   ]
 }
