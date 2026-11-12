@@ -1,0 +1,49 @@
+# Rebuilds the restaurant data the food deck reads (data/places/*.json):
+# NYC health inspection places + hours/websites from OpenStreetMap + each
+# place's own share photo. Needs open internet, so it runs here.
+name: Refresh places data
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 9 3 * *"   # monthly, 3rd of the month
+  push:
+    branches: [main]
+    paths:
+      - scripts/build_places.py
+      - scripts/build_extras.py
+      - .github/workflows/places-data.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: places-data
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Places from NYC health inspections
+        run: python3 scripts/build_places.py data/subway.json data/places
+      - name: Hours, websites and photos
+        run: python3 scripts/build_extras.py data/places | tee extras-stats.json
+      - name: Tests
+        run: node tests/run.js
+      - name: Commit if changed
+        run: |
+          git config user.name "pintu-data-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/places
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Refresh places data: $(cat extras-stats.json)"
+          git push
