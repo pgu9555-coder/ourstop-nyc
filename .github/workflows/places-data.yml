@@ -49,4 +49,6 @@ jobs:
           git add data/places data/fun
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git commit -m "Refresh places data: $(cat extras-stats.json) $(cat fun-stats.json)"
+          # Code may have been pushed while this ran; data files are only written here.
+          git pull --rebase origin main
           git push
