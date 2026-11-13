@@ -278,5 +278,12 @@ test('night-out files, when built, have sane rows', () => {
   }
 });
 
+test('places data still carries hours/photos/booking fields (build_extras ran)', () => {
+  const fs = require('fs'), dir = path.join(__dirname, '../data/places');
+  let rows = 0, full = 0;
+  for (const f of fs.readdirSync(dir)) for (const r of require(path.join(dir, f)).p) { rows++; if (r.length === 12) full++; }
+  assert(full / rows > 0.9, full + '/' + rows + ' rows have the extra fields');
+});
+
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);

@@ -25,6 +25,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}   # a failing script must stop the job, even when piped to tee
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
