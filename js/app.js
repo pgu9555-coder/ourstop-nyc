@@ -852,13 +852,20 @@
   var ART_TINTS = ['coral', 'gold', 'blue', 'pink', 'green'];
   function venueArtOpen(v) {
     var label = (v.cuisine || labelFor(v.kind)).split(/[\/,·]/)[0].trim();
-    var h = 0;
-    for (var i = 0; i < label.length; i++) h = (h * 31 + label.charCodeAt(i)) >>> 0;
-    var tint = ART_TINTS[h % ART_TINTS.length];
+    var art = window.PintuArt ? window.PintuArt.forVenue(v) : null;
+    var tint;
+    if (art) {
+      tint = art.tint;
+    } else {
+      var h = 0;
+      for (var i = 0; i < label.length; i++) h = (h * 31 + label.charCodeAt(i)) >>> 0;
+      tint = ART_TINTS[h % ART_TINTS.length];
+    }
     var g = !v.image && S.gphoto ? S.gphoto[v.id] : null;
     var img = v.image || (g && g.uri) || '';
     return '<div class="venue-art tint-' + tint + (img ? ' has-photo' : '') + '"' +
-      (!v.image && !g && v.lat ? ' data-gphoto="' + esc(v.id) + '"' : '') + '>' +
+      (!v.image && !g && v.lat && googlePhotosOn() ? ' data-gphoto="' + esc(v.id) + '"' : '') + '>' +
+      (art ? art.svg : '') +
       '<span class="art-word" aria-hidden="true">' + esc(label) + '</span>' +
       (img ? '<img class="venue-photo" src="' + esc(img) + '" alt="" decoding="async" referrerpolicy="no-referrer">' : '') +
       (g && g.uri ? '<span class="photo-credit">' + (g.author ? esc(g.author) + ' · ' : '') + 'Google Maps</span>' : '');
@@ -868,7 +875,11 @@
   // for one, only when the card is on top. Each photo costs a little, so each
   // place is asked once per visit and a visit asks at most 60 times.
   var gphotoAsked = 0;
+  function googlePhotosOn() {
+    return !!(window.PINTU_CONFIG && window.PINTU_CONFIG.GOOGLE_PHOTOS);
+  }
   function fillGooglePhotos() {
+    if (!googlePhotosOn()) return;
     var art = $app.querySelector('.venue-card .venue-art[data-gphoto]');
     if (!art || gphotoAsked >= 60) return;
     var id = art.getAttribute('data-gphoto');
