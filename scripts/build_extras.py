@@ -8,9 +8,11 @@ Actions (.github/workflows/places-data.yml), not on a laptop.
 1. Download every named restaurant / bar / cafe in NYC from OpenStreetMap
    (Overpass) with its opening_hours, website and reservation tags.
 2. Match each DOHMH place to an OSM place: within 80 m and a similar name.
-3. For matched places with a website, read the page's own share image
-   (og:image / twitter:image, the picture a link preview shows) and keep it
-   only if it is a real photo: https, at least 500x300, not a logo or icon.
+3. Photo, first found wins: the OSM place's own image / wikimedia_commons
+   tag, its Wikidata item's image (P18), then its website: the share image
+   (og:image / twitter:image), JSON-LD images and the page's large <img>s,
+   trying up to PHOTO_TRIES of them. A photo is kept only if it is real:
+   https, at least 500x300, not a logo or icon, loadable from our site.
 
 Rows in data/places/<stop>.json grow from 8 to 12 fields:
   [camis, name, cuisine, address, grade, lat, lon, meters,
@@ -41,9 +43,13 @@ OVERPASS = [
 ]
 NYC_BBOX = "40.477,-74.259,40.917,-73.700"
 MATCH_M = 80
+PHOTO_TRIES = 5          # candidate images checked per website
+PNG_MIN_BPP = 0.7        # bytes per pixel below which a PNG is a flat graphic, not a photo
 UA = "Mozilla/5.0 (compatible; PintuNYC/1.0; +https://pintu-nyc.vercel.app)"
 BOOKING = re.compile(r"(resy\.com|opentable\.com|exploretock\.com|tock\.com|sevenrooms\.com|yelp\.com/reservations)", re.I)
 BAD_IMAGE = re.compile(r"(logos?|favicon|icon|placeholder|default|blank|spacer|sprite|preview-background|\.svg|\.gif|\.ico)(\b|_|-|\.)", re.I)
+# Platform graphics that sit on many restaurant sites but show no restaurant.
+BAD_IMAGE_ANY = re.compile(r"(logo|coming-?soon|gift|certificate|doordash|grubhub|ubereats|seamless|bento_frontend|/badges?/|app-?store|google-?play|qr-?code)", re.I)
 STOP = {"the", "and", "restaurant", "restaurants", "nyc", "ny", "new", "york", "inc", "llc", "corp", "cafe", "bar",
         "grill", "kitchen", "of", "at", "co", "company", "house", "shop"}
 # Words too common to identify a place on their own ("Pizza" vs "Joe's Pizza").
@@ -131,9 +137,48 @@ def osm_index(els):
         book = clean_url(t.get("reservation:url") or t.get("contact:reservation") or "")
         if not book and BOOKING.search(site):
             book = site
-        rec = (lat, lon, t["name"], (t.get("opening_hours") or "").strip()[:200], site, book)
+        rec = (lat, lon, t["name"], (t.get("opening_hours") or "").strip()[:200], site, book, tag_photo(t))
         grid.setdefault((int(lat * 200), int(lon * 200)), []).append(rec)
     return grid
+
+
+def commons_url(name):
+    """A Wikimedia Commons file name -> an 800 px wide image URL ('' if not a file)."""
+    name = re.sub(r"^(File|Image):", "", (name or "").strip(), flags=re.I).replace(" ", "_")
+    if not name or "/" in name or not re.search(r"\.(jpe?g|png|webp)$", name, re.I):
+        return ""
+    return "https://commons.wikimedia.org/wiki/Special:FilePath/" + urllib.parse.quote(name) + "?width=800"
+
+
+def tag_photo(t):
+    """A photo named in the OSM tags: 'https://…', or 'wd:Q123' to look up on Wikidata."""
+    img = (t.get("image") or "").split(";")[0].strip()
+    if img.startswith("File:"):
+        return commons_url(img)
+    if img.startswith("https://"):
+        return img
+    if t.get("wikimedia_commons", "").startswith("File:"):
+        return commons_url(t["wikimedia_commons"])
+    wd = (t.get("wikidata") or "").strip()
+    return "wd:" + wd if re.fullmatch(r"Q\d+", wd) else ""
+
+
+def wikidata_images(qids):
+    """{Qid: Commons image URL} for the items that have an image (P18)."""
+    out, qids = {}, sorted(set(qids))
+    for i in range(0, len(qids), 50):
+        url = ("https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=claims&ids="
+               + "|".join(qids[i:i + 50]))
+        try:
+            _, _, body = get(url, 5_000_000)
+            for q, ent in json.loads(body).get("entities", {}).items():
+                for c in ent.get("claims", {}).get("P18", [])[:1]:
+                    u = commons_url((c.get("mainsnak", {}).get("datavalue") or {}).get("value", ""))
+                    if u:
+                        out[q] = u
+        except Exception as e:  # noqa: BLE001 - Wikidata photos are a bonus
+            log(f"wikidata batch failed: {e}")
+    return out
 
 
 def match(grid, name, lat, lon):
@@ -152,6 +197,10 @@ def match(grid, name, lat, lon):
 META = re.compile(r"<meta\b[^>]*>", re.I)
 
 
+IMG_TAG = re.compile(r"<img\b[^>]*>", re.I)
+IMG_ATTR = re.compile(r'\b(src|data-src|data-lazy-src|data-original|srcset|data-srcset)\s*=\s*["\']([^"\']+)["\']', re.I)
+
+
 def find_share_image(page_url, text):
     found = {}
     for tag in META.findall(text):
@@ -163,6 +212,47 @@ def find_share_image(page_url, text):
         if found.get(key):
             return urllib.parse.urljoin(page_url, found[key])
     return ""
+
+
+def largest_src(attrs):
+    """The best URL in an <img>'s attributes: the widest srcset entry, else src."""
+    best, best_w = "", -1
+    for name, val in attrs:
+        val = html.unescape(val).strip()
+        if "srcset" in name.lower():
+            for part in val.split(","):
+                bits = part.strip().split()
+                if not bits:
+                    continue
+                w = int(bits[1][:-1]) if len(bits) > 1 and bits[1].endswith("w") and bits[1][:-1].isdigit() else 0
+                if w > best_w:
+                    best, best_w = bits[0], w
+        elif best_w < 0 and not val.startswith("data:"):
+            best, best_w = val, 0
+    return best
+
+
+def photo_candidates(page_url, text):
+    """Images worth checking on a homepage, best first, without duplicates."""
+    out = []
+    share = find_share_image(page_url, text)
+    if share:
+        out.append(share)
+    out += [m.replace("\\/", "/") for m in LD_IMAGE.findall(text)[:3]]
+    for tag in IMG_TAG.findall(text)[:40]:
+        if re.search(r'(width|height)\s*=\s*["\']?\d{1,2}["\'\s>]', tag, re.I):
+            continue            # explicitly tiny: icons, badges
+        src = largest_src(IMG_ATTR.findall(tag))
+        if src:
+            out.append(urllib.parse.urljoin(page_url, src))
+    seen, uniq = set(), []
+    for u in out:
+        u = u.replace("http://", "https://", 1) if u.startswith("http://") else u
+        path = urllib.parse.urlparse(u).path
+        if u not in seen and not BAD_IMAGE.search(path) and not BAD_IMAGE_ANY.search(u):
+            seen.add(u)
+            uniq.append(u)
+    return uniq
 
 
 def image_size(head):
@@ -193,12 +283,18 @@ def image_size(head):
     return None
 
 
-def get(url, limit, extra=None):
+def get(url, limit, extra=None, with_size=False):
     headers = {"User-Agent": UA, "Accept-Language": "en-US,en;q=0.8"}
     headers.update(extra or {})
     req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=8) as r:
-        return r.geturl(), r.headers.get("Content-Type", ""), r.read(limit)
+        out = (r.geturl(), r.headers.get("Content-Type", ""), r.read(limit))
+        if not with_size:
+            return out
+        # Whole file size: from Content-Range ("bytes 0-99/12345") or Content-Length.
+        total = (r.headers.get("Content-Range") or "").rpartition("/")[2]
+        total = total if total.isdigit() else r.headers.get("Content-Length") or ""
+        return out + (int(total) if str(total).isdigit() else 0,)
 
 
 BOOK_LINK = re.compile(r'href\s*=\s*["\'](https://(?:www\.)?(?:resy\.com/cities/[^"\'\s]+|opentable\.com/(?:r/|restref/|restaurant/)[^"\'\s]+|'
@@ -215,29 +311,34 @@ def site_info(site):
         text = body.decode("utf-8", "replace")
         m = BOOK_LINK.search(text)
         book = html.unescape(m.group(1)) if m else ""
-        img = find_share_image(final, text)
-        if not img:
-            ld = LD_IMAGE.search(text)
-            img = ld.group(1).replace("\\/", "/") if ld else ""
-        return check_photo(img), book
+        for img in photo_candidates(final, text)[:PHOTO_TRIES]:
+            if check_photo(img):
+                return img, book
+        return "", book
     except Exception:  # noqa: BLE001 - any failure just means "nothing found"
         return "", ""
 
 
 def check_photo(img):
     try:
-        if not img.startswith("https://") or BAD_IMAGE.search(urllib.parse.urlparse(img).path):
+        if (not img.startswith("https://") or BAD_IMAGE.search(urllib.parse.urlparse(img).path)
+                or BAD_IMAGE_ANY.search(img)):
             return ""
         # Fetch the image the way a browser on our site would (Referer set), so
         # hotlink-protected images are rejected here rather than shown broken.
-        _, itype, head = get(img, 262_144, {"Referer": "https://pintu-nyc.vercel.app/", "Range": "bytes=0-262143"})
+        _, itype, head, total = get(img, 262_144, {"Referer": "https://pintu-nyc.vercel.app/", "Range": "bytes=0-262143"},
+                                    with_size=True)
         if not itype.lower().startswith("image/") or "svg" in itype.lower():
             return ""
         size = image_size(head)
         if not size:
             return ""
         w, h = size
-        if w < 500 or h < 300 or not (0.6 <= w / h <= 2.6):
+        if w < 500 or h < 300 or not (0.8 <= w / h <= 2.6):   # cards are wide: no tall images
+            return ""
+        # Logos, menus and wordmarks saved as PNG are flat colour and compress
+        # to a fraction of a byte per pixel; a photo saved as PNG does not.
+        if head[:4] == b"\x89PNG" and (total or len(head)) / (w * h) < PNG_MIN_BPP:
             return ""
         return img
     except Exception:  # noqa: BLE001 - any failure just means "no photo"
@@ -262,12 +363,21 @@ def main(argv):
     extra = {}
     for camis, r in places.items():
         m = match(grid, r[1], r[5], r[6])
-        extra[camis] = [m[3], m[4], "", m[5]] if m else ["", "", "", ""]
+        extra[camis] = [m[3], m[4], m[6], m[5]] if m else ["", "", "", ""]
     matched = sum(1 for e in extra.values() if e[0] or e[1] or e[3])
     log(f"matched to OSM: {matched}; with hours: {sum(1 for e in extra.values() if e[0])}; "
         f"with website: {sum(1 for e in extra.values() if e[1])}")
 
-    sites = sorted({e[1] for e in extra.values() if e[1]})
+    wd = wikidata_images(e[2][3:] for e in extra.values() if e[2].startswith("wd:"))
+    for e in extra.values():
+        if e[2].startswith("wd:"):
+            e[2] = wd.get(e[2][3:], "")
+        if e[2] and not check_photo(e[2]):
+            e[2] = ""
+    tagged = {camis for camis, e in extra.items() if e[2]}
+    log(f"photos from OSM / Wikidata tags: {len(tagged)}")
+
+    sites = sorted({e[1] for camis, e in extra.items() if e[1] and camis not in tagged})
     info = {}
     with cf.ThreadPoolExecutor(max_workers=32) as pool:
         for n, (site, got) in enumerate(zip(sites, pool.map(site_info, sites)), 1):
@@ -278,12 +388,13 @@ def main(argv):
     # chain's generic graphic, not a photo of this place.
     owners = {}
     for camis, e in extra.items():
-        img = info.get(e[1], ("", ""))[0]
+        img = "" if camis in tagged else info.get(e[1], ("", ""))[0]
         if img:
             owners.setdefault(img.split("?")[0], set()).add(norm_key(places[camis][1]))
     for camis, e in extra.items():
         img, book = info.get(e[1], ("", ""))
-        e[2] = img if img and len(owners.get(img.split("?")[0], ())) < 3 else ""
+        if camis not in tagged:
+            e[2] = img if img and len(owners.get(img.split("?")[0], ())) < 3 else ""
         if not e[3] and book:
             e[3] = book
     log(f"places with a photo: {sum(1 for e in extra.values() if e[2])}")

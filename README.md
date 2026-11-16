@@ -16,7 +16,8 @@ Plain HTML/CSS/JS — no build step. Open it from any static web server.
 | `js/split.js` | Bill math in integer cents: the per-stop split (`compute`) and the trip ledger's `settle()` (who pays whom, always adds up exactly) |
 | `js/places.js` | Free address search (Nominatim) and nearby places (Overpass), both OpenStreetMap |
 | `js/store.js` | Supabase real-time rooms, or local mode when no keys are set |
-| `js/config.js` | Your Supabase URL and anon key, and `CONTACT_EMAIL` for the Contact page |
+| `js/config.js` | Your Supabase URL and anon key, `CONTACT_EMAIL` for the Contact page, and `GOOGLE_PHOTOS` (off; see below) |
+| `js/art.js` | Drawn pictures for place cards without a photo: one per food group and per Night out type |
 | `data/subway.json` | Station graph built from MTA schedules (57 KB) |
 | `data/venues.json` | Places to eat within ~10 min of each station (NYC DOHMH data) |
 | `scripts/build_venues.py` | Rebuilds `data/venues.json` from NYC Open Data |
@@ -24,6 +25,7 @@ Plain HTML/CSS/JS — no build step. Open it from any static web server.
 | `scripts/build_subway.py` | Rebuilds `data/subway.json` from the MTA GTFS feed |
 | `supabase/schema.sql` | Tables, access policies and realtime setup |
 | `vendor/` | Leaflet 1.9.4 and supabase-js 2.45.4 (so nothing loads from a CDN) |
+| `img/`, `manifest.webmanifest` | App icon, favicon, iPhone home-screen icon and the 1200×630 link-preview image (`img/share.png`) |
 
 ## Screens
 
@@ -132,3 +134,17 @@ Needs network access to data.cityofnewyork.us.
 - Addresses and places: OpenStreetMap via Nominatim and Overpass. Both are
   free, rate-limited public services; switch to a paid provider (or your own
   instance) before heavy traffic.
+
+## Place photos
+
+`scripts/build_extras.py` finds a photo for each place, first found wins: the
+OpenStreetMap place's `image` / `wikimedia_commons` tag, its Wikidata image,
+then its own website (share image, JSON-LD images, large `<img>`s). It keeps a
+picture only if it is a real, wide photo our site may load: logos, menus,
+"coming soon" graphics and flat PNGs are dropped. Cards without one show a
+drawing for their cuisine (`js/art.js`).
+
+Google Maps photos for the rest are switched off (`GOOGLE_PHOTOS: false`). To
+turn them on: restore `api/photo.js` (removed in 94c02c8 because it broke the
+Vercel build: check that build's log first), set `GOOGLE_PLACES_KEY` in Vercel,
+then set `GOOGLE_PHOTOS: true`. Google bills each photo shown.

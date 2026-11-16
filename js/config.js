@@ -16,4 +16,6 @@ window.PINTU_CONFIG = {
   // Address for the Contact page. Leave empty until a support inbox exists:
   // the page then shows "Contact details coming soon" instead of an email button.
   CONTACT_EMAIL: '',
+  // Turn on only after api/photo.js is deployed with GOOGLE_PLACES_KEY set in Vercel (Google bills each photo).
+  GOOGLE_PHOTOS: false,
 };
