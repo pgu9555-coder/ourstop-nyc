@@ -26,7 +26,8 @@ import urllib.request
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build_extras import OVERPASS, NYC_BBOX, UA, BOOKING, clean_url, haversine_m, log, norm_key, site_info  # noqa: E402
+from build_extras import OVERPASS, NYC_BBOX, UA, BOOKING, clean_url, haversine_m, log, norm_key, site_info, \
+    clean_row, SPAM_SITES  # noqa: E402
 from build_places import title  # noqa: E402
 
 RADIUS_M = 800          # a little farther than food: people walk further for a night out
@@ -207,6 +208,7 @@ def main(argv):
         img, book = info.get(p[9], ("", ""))
         p[10] = img if img and len(owners[img.split("?")[0]]) < 3 else ""
         p[11] = p[11] or book
+        clean_row(p, SPAM_SITES)     # gambling spam / photos from a stranger's host
 
     grid = defaultdict(list)
     for p in places:

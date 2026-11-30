@@ -622,11 +622,20 @@
       '</div>';
   }
 
+  // A friend opening the invite link may already be on the list (the host
+  // added them), so they can claim that name instead of adding a duplicate.
   function joinAsHTML() {
+    var people = peopleList();
     return '<form class="panel tight" id="joinAsForm" style="gap:10px">' +
       '<div class="heading-sm">Who are you?</div>' +
+      (people.length
+        ? '<div class="chip-row" role="group" aria-label="Pick your name">' + people.map(function (p) {
+            return '<button type="button" class="chip" data-act="claim-me" data-id="' + esc(p.id) + '">I\'m ' + esc(p.name) + '</button>';
+          }).join('') + '</div>' +
+          '<div class="caption">Someone else?</div>'
+        : '') +
       '<div class="input-row"><label class="grow" style="display:block"><span class="sr">Your name</span>' +
-      '<input class="input" name="name" maxlength="40" placeholder="Your name" autocomplete="given-name" required value="' + esc(savedName()) + '"></label>' +
+      '<input class="input" name="name" maxlength="40" placeholder="Your name" autocomplete="given-name" required value="' + (people.length ? '' : esc(savedName())) + '"></label>' +
       '<button class="btn btn-primary" type="submit">Join</button></div></form>';
   }
 
@@ -902,16 +911,19 @@
           '<span class="photo-credit">' + (d.author ? esc(d.author) + ' · ' : '') + 'Google Maps</span>');
       });
   }
+  // Only http(s) links from place data make it into an href.
+  function safeUrl(u) { return Places.safeUrl(u); }
   function venueSiteLinks(v) {
-    if (v.book) {
+    var book = safeUrl(v.book), site = safeUrl(v.website);
+    if (book) {
       var host = '';
-      try { host = new URL(v.book).hostname; } catch (e) { /* keep generic label */ }
+      try { host = new URL(book).hostname; } catch (e) { /* keep generic label */ }
       var name = /resy/.test(host) ? 'Resy' : /opentable/.test(host) ? 'OpenTable' : /tock/.test(host) ? 'Tock'
         : /sevenrooms/.test(host) ? 'SevenRooms' : 'Book';
-      return '<a href="' + esc(v.book) + '" target="_blank" rel="noopener">Reserve' + (name === 'Book' ? '' : ' · ' + name) + '</a>' +
-        (v.website && v.website !== v.book ? '<a href="' + esc(v.website) + '" target="_blank" rel="noopener">Website</a>' : '');
+      return '<a href="' + esc(book) + '" target="_blank" rel="noopener">Reserve' + (name === 'Book' ? '' : ' · ' + name) + '</a>' +
+        (site && site !== book ? '<a href="' + esc(site) + '" target="_blank" rel="noopener">Website</a>' : '');
     }
-    return v.website ? '<a href="' + esc(v.website) + '" target="_blank" rel="noopener">Website</a>' : '';
+    return site ? '<a href="' + esc(site) + '" target="_blank" rel="noopener">Website</a>' : '';
   }
 
   // Food filter: 'all' (meals only: no cafés/dessert), 'g:<group>' or 's:<asian sub-group>',
@@ -1073,11 +1085,11 @@
             '<div class="venue-tags">' + (v.adults ? '<span style="background:var(--pink-tint);color:var(--pink)">21+</span>' : '') +
               (v.grade ? '<span style="background:var(--gold-tint);color:var(--gold-ink, #7A5A1C)">Grade ' + esc(v.grade) + '</span>' : '') +
               (reserve && v.src !== 'nyc' ? '<span style="background:var(--blue-tint);color:var(--blue)">Takes reservations</span>' : '') +
-              (v.website && v.src !== 'nyc' ? '<span style="background:var(--line-soft);color:var(--ink-soft)">Has a website</span>' : '') + '</div>' +
+              (safeUrl(v.website) && v.src !== 'nyc' ? '<span style="background:var(--line-soft);color:var(--ink-soft)">Has a website</span>' : '') + '</div>' +
             '<div class="venue-links">' +
               '<a href="' + esc(Places.googleMapsLink(v)) + '" target="_blank" rel="noopener">Map</a>' +
               (v.src === 'nyc' ? venueSiteLinks(v)
-                : (reserve ? bookingLinksHTML(v, t) : (v.website ? '<a href="' + esc(v.website) + '" target="_blank" rel="noopener">Website</a>' : ''))) +
+                : (reserve ? bookingLinksHTML(v, t) : (safeUrl(v.website) ? '<a href="' + esc(safeUrl(v.website)) + '" target="_blank" rel="noopener">Website</a>' : ''))) +
             '</div></div></article>';
         body = '<div class="deck"><div class="stack-wrap"><div class="stack-back b2"></div><div class="stack-back b1"></div>' + card + '</div></div>' +
           '<div class="round-controls">' +
@@ -1255,12 +1267,13 @@
     } else if (tab === 'expenses') {
       body = '<div class="list-card">' + (L.expenses.length ? L.expenses.map(function (e, i) {
         var total = Split.expenseTotal(e), n = (e.among || []).length;
-        var tones = ['coral', 'blue', 'gold', 'pink'];
+        var tones = ['coral', 'blue', 'gold', 'pink'], orphan = r.orphaned.indexOf(e.id) >= 0;
         return '<button class="exp-row" type="button" data-act="edit-expense" data-id="' + esc(e.id) + '">' +
           '<span class="tile ' + tones[i % 4] + '">' + icon('dollar', 'sm') + '</span>' +
           '<span class="txt"><span class="t">' + esc(e.title) + '</span>' +
           '<span class="s">' + esc(nameOf(e.payerId)) + ' paid · split ' + n + ' way' + (n === 1 ? '' : 's') +
-          (e.taxTip ? ' · incl. tax + ' + (e.tipPct == null ? 20 : e.tipPct) + '% tip' : '') + '</span></span>' +
+          (e.taxTip ? ' · incl. tax + ' + (e.tipPct == null ? 20 : e.tipPct) + '% tip' : '') + '</span>' +
+          (orphan ? '<span class="s" style="color:var(--coral)">Someone on this left the trip — tap to fix</span>' : '') + '</span>' +
           '<span class="amt">' + Split.money(total) + '</span></button>';
       }).join('') : '<div class="empty">No expenses yet. Add one as you pay.</div>') + '</div>' +
       '<button class="add-dash" type="button" data-act="add-expense">+ Add expense</button>' +
@@ -1367,7 +1380,10 @@
     var title = f.title.value.trim(), cents = Split.parseMoney(f.amount.value);
     var among = Array.prototype.filter.call(f.querySelectorAll('[name=among]'), function (c) { return c.checked; })
       .map(function (c) { return c.value; });
-    if (!title || cents <= 0 || !among.length) { toast(!among.length ? 'Pick who shares this expense.' : 'Add a title and an amount.'); return; }
+    if (!title || !(cents > 0) || !among.length) {
+      toast(!among.length ? 'Pick who shares this expense.' : !title ? 'Add a title and an amount.' : 'Enter an amount like 12.50.');
+      return;
+    }
     var tipPct = parseFloat(f.tipPct.value);
     var e = {
       id: dlg.dataset.editing || uuid(), title: title.slice(0, 60), cents: cents, payerId: f.payer.value, among: among,
@@ -1634,6 +1650,12 @@
       if (S.whenOpen) { var d = $('#whenDate'); if (d) d.focus(); }
     },
     'add-friend': function () { S.addingFriend = true; render(); },
+    'claim-me': function (t) {
+      var p = peopleList()[personIndex(t.dataset.id)];
+      if (!p) return;
+      lsSet('pintu_name', p.name);
+      setMe(S.code, p.id); render(); refresh();
+    },
     'remove-person': async function (t) {
       var p = peopleList()[personIndex(t.dataset.id)];
       if (!p || !confirm('Remove ' + p.name + ' from this meetup?')) return;
@@ -1683,16 +1705,18 @@
     'edit-expense': function (t) { openExpenseDialog(t.dataset.id); },
     'ledger-remove': async function (t) {
       var p = peopleList()[personIndex(t.dataset.id)];
-      if (!p || !confirm('Remove ' + p.name + ' from this trip?')) return;
+      if (!p) return;
+      // Removing someone who is on an expense would change everyone's balances,
+      // so they have to be taken off those expenses first.
+      var L = ledgerOf(S.data.room);
+      var paidFor = L.expenses.find(function (e) { return e.payerId === p.id; });
+      var inOn = L.expenses.find(function (e) { return (e.among || []).indexOf(p.id) >= 0; });
+      if (paidFor) return toast(p.name + ' paid for ' + paidFor.title + ' — reassign or delete that expense first.');
+      if (inOn) return toast(p.name + ' is splitting ' + inOn.title + ' — take them off that expense first.');
+      if (!confirm('Remove ' + p.name + ' from this trip?')) return;
       try {
-        var L = ledgerOf(S.data.room);
-        var expenses = L.expenses.map(function (e) {
-          var among = (e.among || []).filter(function (id) { return id !== p.id; });
-          return Object.assign({}, e, { among: among, payerId: e.payerId === p.id ? (among[0] || e.payerId) : e.payerId });
-        });
         await store.removePerson(p.id);
         if (p.id === S.me) { S.me = null; lsSet('pintu_me_' + S.code, ''); }
-        if (expenses.length) await store.updateRoom(S.code, { bill: { kind: 'ledger', expenses: expenses, paid: {} } });
         refresh();
       } catch (err) { fail(err); }
     },

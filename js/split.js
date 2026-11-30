@@ -1,13 +1,5 @@
-/* Pintu NYC — bill splitting. Pure functions, all money in integer cents.
- *
- * bill = {
- *   subtotal: cents before tax/tip (number),
- *   taxPct:   e.g. 8.875 (NYC sales tax),
- *   tipPct:   e.g. 20, applied to the pre-tax subtotal (US custom),
- *   payerId:  who paid the restaurant,
- *   shares:   { personId: weight }  — 1 = an even share, 0 = not in on it,
- *             or extra: { personId: cents } for items only one person had.
- * }
+/* Pintu NYC — trip ledger splitting. Pure functions, all money in integer cents.
+ * Tip is applied to the pre-tax subtotal (US custom).
  */
 (function (root) {
   'use strict';
@@ -31,44 +23,17 @@
     return out;
   }
 
-  /** Returns {tax, tip, total, perPerson: {id: cents}, owes: [{from, to, cents}]}. */
-  function compute(bill) {
-    var subtotal = Math.max(0, Math.round(bill.subtotal || 0));
-    var extra = bill.extra || {};
-    var extraSum = Object.keys(extra).reduce(function (a, k) { return a + Math.max(0, extra[k] || 0); }, 0);
-    var shared = Math.max(0, subtotal - extraSum);
-
-    var food = allocate(shared, bill.shares || {});
-    Object.keys(extra).forEach(function (k) { food[k] = (food[k] || 0) + Math.max(0, extra[k] || 0); });
-
-    var taxPct = bill.taxPct === undefined ? NYC_TAX : bill.taxPct;
-    var tipPct = bill.tipPct === undefined ? 20 : bill.tipPct;
-    var tax = Math.round(subtotal * taxPct / 100);
-    var tip = Math.round(subtotal * tipPct / 100);
-
-    // Tax and tip follow each person's share of the food.
-    var weights = {};
-    Object.keys(food).forEach(function (k) { weights[k] = food[k]; });
-    var taxBy = allocate(tax, weights), tipBy = allocate(tip, weights);
-    var perPerson = {};
-    Object.keys(food).forEach(function (k) { perPerson[k] = food[k] + (taxBy[k] || 0) + (tipBy[k] || 0); });
-
-    var owes = [];
-    if (bill.payerId) {
-      Object.keys(perPerson).forEach(function (k) {
-        if (k !== bill.payerId && perPerson[k] > 0) owes.push({ from: k, to: bill.payerId, cents: perPerson[k] });
-      });
-    }
-    return { subtotal: subtotal, tax: tax, tip: tip, total: subtotal + tax + tip, perPerson: perPerson, owes: owes };
-  }
-
   function money(cents) {
     return '$' + (cents / 100).toFixed(2);
   }
 
+  /** "$1,234.5" -> 123450 cents. Anything else (negative, 1e3, 1.234, empty) -> null. */
   function parseMoney(text) {
-    var n = parseFloat(String(text || '').replace(/[^0-9.]/g, ''));
-    return isFinite(n) ? Math.round(n * 100) : 0;
+    var s = String(text == null ? '' : text).replace(/[$,\s]/g, '');
+    var m = /^(\d+)(?:\.(\d{0,2}))?$/.exec(s);
+    if (!m) return null;
+    var cents = parseInt(m[1], 10) * 100 + parseInt(((m[2] || '') + '00').slice(0, 2), 10);
+    return Number.isSafeInteger(cents) ? cents : null;
   }
 
   /** Venmo payment link that opens the app (or the web) prefilled. */
@@ -83,7 +48,7 @@
   /**
    * Total for one ledger expense, in cents. `cents` is the amount entered
    * (the food subtotal); when `taxTip` is set, NYC tax and a tip percentage
-   * on that subtotal are added on top, the same way compute() does.
+   * on that subtotal are added on top.
    */
   function expenseTotal(e) {
     var sub = Math.max(0, Math.round(e.cents || 0));
@@ -93,24 +58,30 @@
   }
 
   /**
-   * Trip ledger settlement. expenses: [{cents, payerId, among:[ids], taxTip, tipPct}].
+   * Trip ledger settlement. expenses: [{id, cents, payerId, among:[ids], taxTip, tipPct}].
    * Each expense is split exactly across `among` (integer cents, via allocate()).
-   * Returns {total, balances:{id: cents}, transfers:[{from, to, cents}]}, where
-   * balances are what each person is owed (+) or owes (-), summing to 0. Transfers
+   * Ids not in `peopleIds` (someone removed) are ignored: an unknown payer drops the
+   * expense from the balances, unknown sharers drop out of its split. Those expenses
+   * are listed in `orphaned` (their ids) so the UI can ask someone to fix them.
+   * Returns {total, balances:{id: cents}, transfers:[{from, to, cents}], orphaned:[ids]},
+   * where balances are what each person is owed (+) or owes (-), summing to 0. Transfers
    * are greedy: the largest debtor pays the largest creditor, until everyone is square.
    */
   function settle(expenses, peopleIds) {
-    var bal = {}, total = 0;
-    (peopleIds || []).forEach(function (id) { bal[id] = 0; });
+    var bal = {}, total = 0, known = {}, orphaned = [];
+    (peopleIds || []).forEach(function (id) { bal[id] = 0; known[id] = true; });
     (expenses || []).forEach(function (e) {
-      var among = (e.among || []).filter(function (id) { return id; });
-      if (!among.length) return;               // nobody to split with: not a real expense
+      var listed = (e.among || []).filter(function (id) { return id; });
+      if (!listed.length) return;              // nobody to split with: not a real expense
+      var among = listed.filter(function (id) { return known[id]; });
+      if (!known[e.payerId] || among.length < listed.length) orphaned.push(e.id);
+      if (!known[e.payerId] || !among.length) return;
       var amt = expenseTotal(e), weights = {};
       total += amt;
       among.forEach(function (id) { weights[id] = 1; });
       var shares = allocate(amt, weights);
-      bal[e.payerId] = (bal[e.payerId] || 0) + amt;
-      Object.keys(shares).forEach(function (id) { bal[id] = (bal[id] || 0) - shares[id]; });
+      bal[e.payerId] += amt;
+      Object.keys(shares).forEach(function (id) { bal[id] -= shares[id]; });
     });
     var debtors = [], creditors = [];
     Object.keys(bal).forEach(function (id) {
@@ -127,10 +98,10 @@
       if (debtors[i].c === 0) i++;
       if (creditors[j].c === 0) j++;
     }
-    return { total: total, balances: bal, transfers: transfers };
+    return { total: total, balances: bal, transfers: transfers, orphaned: orphaned };
   }
 
-  var api = { NYC_TAX: NYC_TAX, allocate: allocate, compute: compute, expenseTotal: expenseTotal, settle: settle,
+  var api = { NYC_TAX: NYC_TAX, allocate: allocate, expenseTotal: expenseTotal, settle: settle,
     money: money, parseMoney: parseMoney, venmoLink: venmoLink };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PintuSplit = api;

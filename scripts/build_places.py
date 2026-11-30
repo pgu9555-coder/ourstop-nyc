@@ -64,6 +64,11 @@ SKIP_NAME = re.compile(r"\b(starbucks|dunkin|mcdonald|subway|burger king|wendy'?
                        r"domino'?s|papa john|pizza hut|taco bell|white castle|7-eleven|duane reade|cvs|"
                        r"theat(er|re)|cinema|stadium|regal|amc|hospital|school|university|college|"
                        r"hotel|airport|church|catering|cafeteria|employee|gym|club house)\b", re.I)
+# Kitchens that are not open to the public: college dining halls and dorms,
+# office / hotel banquet kitchens, commissaries. ("The Commissary at
+# Metrograph" is a real restaurant, hence the lookbehind.)
+NON_PUBLIC = re.compile(r"\b(dining hall|residence hall|banquet kitchen|faculty (kitchen|club)|dorm|"
+                        r"student center|s(enio)?r\.? living)\b|(?<!the )\bcommissary\b", re.I)
 SMALL = {"and", "of", "the", "de", "la", "del", "a", "on", "at", "in"}
 
 
@@ -147,7 +152,7 @@ def main(argv):
             continue
         cuisine = (r.get("cuisine_description") or "").strip()
         if not (40.4 < lat < 41.0 and -74.3 < lon < -73.6) or cuisine in SKIP_CUISINES or not r.get("dba") \
-                or SKIP_NAME.search(r["dba"]):
+                or SKIP_NAME.search(r["dba"]) or NON_PUBLIC.search(r["dba"]):
             continue
         prev = places.get(r["camis"])
         if prev and prev["last"] >= r["last"]:

@@ -50,6 +50,100 @@ BOOKING = re.compile(r"(resy\.com|opentable\.com|exploretock\.com|tock\.com|seve
 BAD_IMAGE = re.compile(r"(logos?|favicon|icon|placeholder|default|blank|spacer|sprite|preview-background|\.svg|\.gif|\.ico)(\b|_|-|\.)", re.I)
 # Platform graphics that sit on many restaurant sites but show no restaurant.
 BAD_IMAGE_ANY = re.compile(r"(logo|coming-?soon|gift|certificate|doordash|grubhub|ubereats|seamless|bento_frontend|/badges?/|app-?store|google-?play|qr-?code)", re.I)
+# ---------------------------------------------------------------- spam guard
+# Hijacked restaurant websites serve gambling ads ("slot gacor", "togel")
+# as their share image. Bare "casino" and "toto" are not on the list: real
+# places are named Casino, Bar Toto, Zio Toto and Totonno's.
+SPAM_URL = re.compile(r"(gacor|togel|kratonbet|maxwin|sbobet|situs|judi(?:online|bola|slot)?(?![a-z])|"
+                      r"(?<![a-z])slot|slot\d|online-?casinos?|casino-?online|toto(?:macau|4d|bet|slot|gelap|\d)|"
+                      r"bet365|bet(?:88|77|99|303)|(?:1x|kraton|mami|bola|hoki|sultan|gacor|qq)bet|"
+                      r"(?<![a-z0-9])[a-z]{0,12}qq[a-z]{0,12}(?![a-z0-9])|mahjong-?ways|rtp-?(?:live|slot))", re.I)
+SPAM_HTML = re.compile(r"\b(gacor|togel|maxwin|sbobet|kratonbet|judi\s*(?:online|bola|slot)|situs\s+(?:slot|toto|judi|togel)|"
+                       r"slot\s*(?:gacor|online|88|777|demo|thailand)|online\s+casinos?|casino\s+online|toto\s*macau|"
+                       r"rtp\s+(?:live|slot))\b", re.I)
+# Image hosts that real restaurant sites (and our OSM / Wikidata sources)
+# use. A photo on any other host than the website's own is dropped.
+PHOTO_CDNS = (
+    "squarespace.com", "squarespace-cdn.com", "wixstatic.com", "shopify.com", "myshopify.com", "cloudinary.com",
+    "imgix.net", "wp.com", "googleusercontent.com", "googleapis.com", "cloudfront.net", "amazonaws.com", "fbcdn.net",
+    "cdninstagram.com", "instagram.com", "toasttab.com", "popmenu.com", "popmenucloud.com", "getbento.com",
+    "bentobox.com", "spotapps.co", "wsimg.com", "website-files.com", "webflow.com", "menusifu.com", "wikimedia.org",
+    "wikipedia.org", "ctfassets.net", "sanity.io", "mktgcdn.com", "framerusercontent.com", "chowlyinc.com",
+    "cdn-website.com", "website-editor.net", "hibuwebsites.com", "cargo.site", "nitrocdn.com", "vimeocdn.com",
+    "bigcommerce.com", "imagedelivery.net", "arryved.com", "fbgcdn.com", "ezordernow.com", "datocms-assets.com",
+    "prismic.io", "pleinaircdn.com", "storyblok.com", "wpengine.com", "wpenginepowered.com", "filesafe.space",
+    "leadconnectorhq.com", "clvaw-cdnwnd.com", "rmcdn.net", "nicepagecdn.com", "jimcdn.com", "secure.website",
+    "nccdn.net", "s4shops.com", "slicelife.com", "hungerrush.com", "clover.com", "yzcdn.cn", "capacms.com",
+    "applova.io", "eatermenu.com", "b-cdn.net", "evbuc.com", "cfacdn.com", "barcadeapp.com", "getsauce.cloud",
+    "menubero.com", "foodhub.com", "tambourine.com", "zoyaf.com", "cntrl.site", "readdy.ai", "base44.com",
+    "derbyflow.us", "ww-api.com", "windows.net",
+)
+
+
+SPAM_SITES = set()    # websites whose HTML turned out to be gambling spam (filled by site_info)
+
+
+def is_spam_url(url):
+    """True if a URL names gambling spam (slot, gacor, togel, ...)."""
+    return bool(url) and bool(SPAM_URL.search(urllib.parse.unquote(url).replace("_", "-")))
+
+
+def is_spam_html(text):
+    """True if a web page carries gambling spam: a hijacked restaurant site."""
+    return len(SPAM_HTML.findall(text or "")) >= 2
+
+
+def site_domain(url):
+    """'https://img.foo.co.uk/x' -> 'foo.co.uk'; '' when there is no host."""
+    host = (urllib.parse.urlparse(url or "").hostname or "").lower()
+    parts = host.split(".")
+    n = 3 if len(parts) >= 3 and len(parts[-1]) == 2 and parts[-2] in ("co", "com", "net", "org") else 2
+    return ".".join(parts[-n:])
+
+
+def host_name(url):
+    """'https://lp-halalguys.pages.dev/x' -> 'lphalalguyspages': the host's
+    letters without www and the top-level domain, for comparing names."""
+    host = (urllib.parse.urlparse(url or "").hostname or "").lower()
+    return re.sub(r"[^a-z0-9]", "", re.sub(r"^www\.", "", host).rpartition(".")[0])
+
+
+def photo_host_ok(photo, website):
+    """A photo may come from the website's own domain (or a sister domain of
+    the same name, e.g. lasirenenyc.com / lasirene.nyc) or a known image CDN."""
+    pd = site_domain(photo)
+    if not pd:
+        return False
+    if any(pd == c or pd.endswith("." + c) for c in PHOTO_CDNS):
+        return True
+    wd = site_domain(website)
+    if not wd:
+        return False
+    if pd == wd:
+        return True
+    a, b = host_name(photo), host_name(website)
+    m = difflib.SequenceMatcher(None, a, b).find_longest_match(0, len(a), 0, len(b))
+    return m.size >= 6
+
+
+def clean_row(r, spam_sites=()):
+    """Scrub one 12-field row in place: [.., website(9), photo(10), book(11)].
+
+    A gambling photo or a spam website means the site is hijacked: drop its
+    photo, website and booking link. A photo from a stranger's host is
+    dropped alone. Returns 'site', 'photo' or '' for what was removed."""
+    if len(r) < 12:
+        return ""
+    site, img = r[9], r[10]
+    if (site and (site in spam_sites or is_spam_url(site))) or is_spam_url(img):
+        r[9] = r[10] = r[11] = ""
+        return "site"
+    if img and not photo_host_ok(img, site):
+        r[10] = ""
+        return "photo"
+    return ""
+
+
 STOP = {"the", "and", "restaurant", "restaurants", "nyc", "ny", "new", "york", "inc", "llc", "corp", "cafe", "bar",
         "grill", "kitchen", "of", "at", "co", "company", "house", "shop"}
 # Words too common to identify a place on their own ("Pizza" vs "Joe's Pizza").
@@ -309,9 +403,14 @@ def site_info(site):
         if "html" not in ctype.lower():
             return "", ""
         text = body.decode("utf-8", "replace")
+        if is_spam_html(text):
+            SPAM_SITES.add(site)    # hijacked: clean_row drops its website and booking link too
+            return "", ""
         m = BOOK_LINK.search(text)
         book = html.unescape(m.group(1)) if m else ""
-        for img in photo_candidates(final, text)[:PHOTO_TRIES]:
+        cands = [c for c in photo_candidates(final, text)
+                 if photo_host_ok(c, final) or photo_host_ok(c, site)]
+        for img in cands[:PHOTO_TRIES]:
             if check_photo(img):
                 return img, book
         return "", book
@@ -322,7 +421,7 @@ def site_info(site):
 def check_photo(img):
     try:
         if (not img.startswith("https://") or BAD_IMAGE.search(urllib.parse.urlparse(img).path)
-                or BAD_IMAGE_ANY.search(img)):
+                or BAD_IMAGE_ANY.search(img) or is_spam_url(img)):
             return ""
         # Fetch the image the way a browser on our site would (Referer set), so
         # hotlink-protected images are rejected here rather than shown broken.
@@ -397,6 +496,11 @@ def main(argv):
             e[2] = img if img and len(owners.get(img.split("?")[0], ())) < 3 else ""
         if not e[3] and book:
             e[3] = book
+    for e in extra.values():
+        row = [None] * 8 + e
+        clean_row(row, SPAM_SITES)
+        e[:] = row[8:]
+    log(f"spam websites dropped: {len(SPAM_SITES)}")
     log(f"places with a photo: {sum(1 for e in extra.values() if e[2])}")
 
     for f, d in docs.items():

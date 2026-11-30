@@ -83,14 +83,14 @@ test('works without place data (time-only)', () => {
 
 // --- bill split --------------------------------------------------------------
 test('$120, NYC tax, 20% tip, 3 ways = $51.55 each, adds up', () => {
-  const r = Split.compute({ subtotal: 12000, taxPct: 8.875, tipPct: 20, payerId: 'a', shares: { a: 1, b: 1, c: 1 } });
+  const r = Split.settle([{ id: 'x', cents: 12000, taxTip: true, tipPct: 20, payerId: 'a', among: ['a', 'b', 'c'] }], ['a', 'b', 'c']);
   assert.strictEqual(r.total, 15465);
-  assert.deepStrictEqual(Object.values(r.perPerson), [5155, 5155, 5155]);
+  assert.deepStrictEqual([r.balances.a, r.balances.b, r.balances.c], [10310, -5155, -5155]);
 });
-test('uneven cents and extras always add up to the total', () => {
+test('allocate: uneven cents always add up to the total', () => {
   for (let sub = 1; sub < 3000; sub += 37) {
-    const r = Split.compute({ subtotal: sub, shares: { a: 1, b: 1, c: 1 }, extra: { c: Math.floor(sub / 3) } });
-    assert.strictEqual(Object.values(r.perPerson).reduce((x, y) => x + y, 0), r.total, 'subtotal ' + sub);
+    const parts = Split.allocate(sub, { a: 1, b: 1, c: 1 });
+    assert.strictEqual(Object.values(parts).reduce((x, y) => x + y, 0), sub, 'subtotal ' + sub);
   }
 });
 test('Venmo link strips @ and formats amount', () =>
@@ -278,11 +278,67 @@ test('night-out files, when built, have sane rows', () => {
   }
 });
 
+test('no gambling-spam photo or website in places / night-out data', () => {
+  // Same idea as SPAM_URL in scripts/build_extras.py. Bare "casino" / "toto"
+  // are allowed: real places are named Casino, Bar Toto, Zio Toto, Totonno's.
+  const spam = /(gacor|togel|kratonbet|maxwin|sbobet|situs|judi(?:online|bola|slot)?(?![a-z])|(?<![a-z])slot|slot\d|online-?casinos?|casino-?online|toto(?:macau|4d|bet|slot|gelap|\d)|bet365|bet(?:88|77|99|303)|(?:1x|kraton|mami|bola|hoki|sultan|gacor|qq)bet|(?<![a-z0-9])[a-z]{0,12}qq[a-z]{0,12}(?![a-z0-9])|mahjong-?ways|rtp-?(?:live|slot))/i;
+  const fs = require('fs'), bad = new Set();
+  for (const sub of ['places', 'fun']) {
+    const dir = path.join(__dirname, '../data', sub);
+    if (!fs.existsSync(dir)) continue;
+    for (const f of fs.readdirSync(dir)) for (const r of require(path.join(dir, f)).p) {
+      for (const u of [r[9], r[10], r[11]]) {
+        if (!u) continue;
+        let s = u; try { s = decodeURIComponent(u); } catch (e) { /* keep raw */ }
+        if (spam.test(s.replace(/_/g, '-'))) bad.add(r[1] + ': ' + u);
+      }
+    }
+  }
+  assert(!bad.size, [...bad].slice(0, 5).join('\n     '));
+});
+test('no staff-only kitchens (dining halls, banquet kitchens) in places data', () => {
+  const fs = require('fs'), dir = path.join(__dirname, '../data/places'), bad = new Set();
+  const np = /\b(dining hall|residence hall|banquet kitchen|faculty (kitchen|club)|dorm|student center|s(enio)?r\.? living)\b|(?<!the )\bcommissary\b/i;
+  for (const f of fs.readdirSync(dir)) for (const r of require(path.join(dir, f)).p) if (np.test(r[1])) bad.add(r[1]);
+  assert(!bad.size, [...bad].join(', '));
+});
+
 test('places data still carries hours/photos/booking fields (build_extras ran)', () => {
   const fs = require('fs'), dir = path.join(__dirname, '../data/places');
   let rows = 0, full = 0;
   for (const f of fs.readdirSync(dir)) for (const r of require(path.join(dir, f)).p) { rows++; if (r.length === 12) full++; }
   assert(full / rows > 0.9, full + '/' + rows + ' rows have the extra fields');
+});
+
+// --- ledger fixes: removed people, strict money parsing ------------------------
+test('settle: ids not in the people list are ignored and flagged, never "Someone"', () => {
+  const exps = [
+    { id: 'gone-payer', cents: 9000, payerId: 'z', among: ['a', 'b', 'z'] },
+    { id: 'gone-sharer', cents: 9000, payerId: 'a', among: ['a', 'b', 'z'] },
+    { id: 'fine', cents: 3000, payerId: 'b', among: ['a', 'b'] },
+  ];
+  const r = Split.settle(exps, ['a', 'b']);
+  assert.deepStrictEqual(r.orphaned, ['gone-payer', 'gone-sharer']);
+  assert.deepStrictEqual(Object.keys(r.balances).sort(), ['a', 'b']);
+  r.transfers.forEach((t) => assert(['a', 'b'].includes(t.from) && ['a', 'b'].includes(t.to)));
+  assert.strictEqual(Object.values(r.balances).reduce((x, y) => x + y, 0), 0);
+  // gone-sharer is split a/b only (4500 each); fine is 1500 each. a: +9000-4500-1500.
+  assert.deepStrictEqual([r.balances.a, r.balances.b], [3000, -3000]);
+  assert.strictEqual(r.total, 12000);
+});
+test('settle: nothing orphaned when everyone is still on the trip', () =>
+  assert.deepStrictEqual(Split.settle([{ id: 'e', cents: 900, payerId: 'a', among: ['a', 'b', 'c'] }], ['a', 'b', 'c']).orphaned, []));
+test('parseMoney: dollars and cents without floating point', () => {
+  assert.strictEqual(Split.parseMoney('90'), 9000);
+  assert.strictEqual(Split.parseMoney('$1,234.5'), 123450);
+  assert.strictEqual(Split.parseMoney(' 0.07 '), 7);
+  assert.strictEqual(Split.parseMoney('19.99'), 1999);
+  assert.strictEqual(Split.parseMoney('4.35'), 435);   // 4.35 * 100 = 434.99999 in floats
+  assert.strictEqual(Split.parseMoney('10.'), 1000);
+});
+test('parseMoney: rejects negatives, exponents, extra decimals and junk', () => {
+  for (const bad of ['1e3', '-5', '-0.50', '12.345', '1.2.3', 'abc', '', '.5', '5$x', 'Infinity', null, undefined])
+    assert.strictEqual(Split.parseMoney(bad), null, String(bad));
 });
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');
