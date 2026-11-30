@@ -144,6 +144,75 @@ def title(s):
     return re.sub(r"\bMc([a-z])", lambda m: "Mc" + m.group(1).upper(), out)
 
 
+# DOHMH files several venues in one building as one record with a joined
+# name ("Seahorse / Living Room / Devocion / Guardian Rooftop"). We show one
+# venue (normally the first); the address and cuisine are the building's, so
+# the row is not split. A "/" between digits ("83 1/2", "Sunswick 35/35"),
+# "w/" and slashes inside (parentheses) are not joiners. build_extras.py then
+# matches OpenStreetMap by the shown name, so website and photo follow it.
+GENERIC_SEGMENT = {"bar", "cafe", "restaurant", "rooftop", "kitchen", "coffee bar", "lobby", "lounge", "market", "hall"}
+LEGAL_SUFFIX = re.compile(r",?\s+(llc|inc|corp)\.?$", re.I)
+STORE_NO = re.compile(r"\s*#\s*\d+$")
+URL_NOISE = {"the", "and", "los", "las", "bar", "cafe", "restaurant", "kitchen", "brooklyn", "nyc", "new", "york"}
+
+
+def _in_url(seg, url):
+    """True if a venue name shows up in a URL: "Avant Garden" in
+    avantgardennyc.com, "la Esquina Cantina" in esquinanyc.com/.../soho-cantina."""
+    s = re.sub(r"[^a-z0-9]", "", seg.lower())
+    if len(s) >= 4 and s in url:
+        return True
+    words = [w for w in re.findall(r"[a-z0-9]+", seg.lower()) if len(w) >= 4 and w not in URL_NOISE]
+    return bool(words) and all(w in url for w in words)
+
+
+def clean_name(name, url=""):
+    """Display name for a DOHMH dba (already title()d): one venue of a slash-
+    or pipe-joined name, minus a trailing LLC / Inc / Corp. Idempotent.
+    The venue is the first one, skipping generic pieces ("Bar", "Rooftop") and
+    pieces of two letters or less; but when `url` (the row's website / booking
+    link, if it has one) names a later venue and not the first, that one, so the
+    name agrees with the website and photo already on the row."""
+    s = (name or "").strip()
+    keep = "\x00"  # stands in for a "/" that is not a joiner
+    masked = re.sub(r"\([^)]*\)", lambda m: m.group(0).replace("/", keep), s)
+    masked = re.sub(r"(?<=\d)/(?=\d)|(?<=\bw)/|(?<=\bW)/", keep, masked)
+    if "/" in masked or "|" in masked:
+        segs = [x.strip() for x in re.split(r"[/|]", masked)]
+        segs = [x for x in segs if len(x) > 2]
+        if segs:
+            pick = next((x for x in segs if x.lower() not in GENERIC_SEGMENT), segs[0])
+            u = re.sub(r"[^a-z0-9/]", "", re.sub(r"^https?://(www\.)?|\?.*$", "", (url or "").lower()))
+            if u and not _in_url(pick, u):
+                pick = next((x for x in segs if _in_url(x, u)), pick)
+            # title() lowercases a word glued to a slash ("Pokeme/gong Cha").
+            masked = pick if pick is segs[0] else pick[:1].upper() + pick[1:]
+    s = masked.replace(keep, "/")
+    while LEGAL_SUFFIX.search(s):
+        s = LEGAL_SUFFIX.sub("", s).rstrip(" ,")
+    return s or (name or "").strip()
+
+
+def drop_store_numbers(names):
+    """{camis: name} -> the same, with a trailing store number ("#2") removed
+    only when the bare name also occurs (a branch filed without a number).
+    "Ankara #3" keeps its number when there is no plain "Ankara"."""
+    bare = {n for n in names.values() if not STORE_NO.search(n)}
+    out = {}
+    for c, n in names.items():
+        b = STORE_NO.sub("", n)
+        out[c] = b if b != n and b in bare else n
+    return out
+
+
+def clean_names(rows):
+    """Apply clean_name and drop_store_numbers to [camis, name, ...] rows in place."""
+    names = drop_store_numbers({r[0]: clean_name(r[1]) for r in rows})
+    for r in rows:
+        r[1] = names[r[0]]
+    return rows
+
+
 def chain_key(name):
     """Name with store numbers and punctuation removed: "CHIPOTLE MEXICAN GRILL #2134"
     -> "chipotle mexican grill". Keep in sync with chainKey in js/places.js."""
@@ -232,6 +301,7 @@ def main(argv):
     places = [p["row"] for p in places.values()]
     if len(places) < 4000:
         sys.exit(f"Only {len(places)} places came back; the dataset or query probably changed. Not writing output.")
+    clean_names(places)
 
     write_chains(places, chains_path(out_dir))
 

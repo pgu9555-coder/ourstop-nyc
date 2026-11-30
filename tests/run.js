@@ -340,6 +340,17 @@ test('no staff-only kitchens (dining halls, banquet kitchens) in places data', (
   for (const f of fs.readdirSync(dir)) for (const r of require(path.join(dir, f)).p) if (np.test(r[1])) bad.add(r[1]);
   assert(!bad.size, [...bad].join(', '));
 });
+test('no slash-joined multi-venue names in places data (clean_name in build_places.py)', () => {
+  // "Seahorse / Living Room / Devocion / Guardian Rooftop" -> "Seahorse".
+  // "83 1/2", "Sunswick 35/35" and "Burger w/ Fries" are single names.
+  const fs = require('fs'), dir = path.join(__dirname, '../data/places'), bad = new Set();
+  const joined = (n) => / \/ | \| /.test(n) || /[^\s\d(]\/(?!\d)/.test(n.replace(/\([^)]*\)/g, '').replace(/\bw\//gi, ''));
+  for (const f of fs.readdirSync(dir)) for (const r of require(path.join(dir, f)).p) {
+    if (joined(r[1]) || /,?\s(llc|inc|corp)\.?$/i.test(r[1])) bad.add(r[1]);
+  }
+  assert(!bad.size, [...bad].slice(0, 10).join(' | '));
+  assert(joined('Seahorse / Living Room') && joined("Auntie Anne's/cinnabon") && !joined('83 1/2') && !joined('Sunswick 35/35'));
+});
 
 test('places data still carries hours/photos/booking fields (build_extras ran)', () => {
   const fs = require('fs'), dir = path.join(__dirname, '../data/places');
