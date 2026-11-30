@@ -346,5 +346,23 @@ test('parseMoney: rejects negatives, exponents, extra decimals and junk', () => 
     assert.strictEqual(Split.parseMoney(bad), null, String(bad));
 });
 
+// --- station search ------------------------------------------------------------
+test('searchStations: same-named stops differ by lines and borough', () => {
+  const hits = sw.searchStations('72 St', 4).filter((h) => h.name === '72 St');
+  assert.strictEqual(hits.length, 3, JSON.stringify(hits.map((h) => h.name)));
+  const keys = hits.map((h) => h.routes.map((r) => r.label).join(' ') + ' ' + h.borough);
+  assert.strictEqual(new Set(keys).size, 3, keys.join(' / '));
+  assert(hits.every((h) => h.borough === 'Manhattan'), keys.join(' / '));
+});
+test('station boroughs: known stops land on the right side', () => {
+  const b = (q) => sw.stations[station(q)].borough;
+  assert.strictEqual(b('Astoria-Ditmars Blvd'), 'Queens');
+  assert.strictEqual(b('Bedford Av'), 'Brooklyn');
+  assert.strictEqual(b('161 St-Yankee Stadium'), 'Bronx');
+  assert.strictEqual(b('St George'), 'Staten Island');
+  assert.strictEqual(b('Roosevelt Island'), 'Manhattan');
+  assert.strictEqual(b('Seneca Av'), 'Queens');
+});
+
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);

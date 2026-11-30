@@ -27,6 +27,33 @@
     return 2 * R * Math.asin(Math.sqrt(a));
   }
 
+  // Rough borough outlines ([lat, lon] rings) so search results can tell
+  // apart stations that share a name ("72 St" in three places). Coarse on
+  // purpose: traced along the rivers and the Brooklyn/Queens line just
+  // closely enough to put every subway stop on the right side.
+  var MANHATTAN = [[40.700, -74.020], [40.712, -74.020], [40.760, -74.005], [40.800, -73.975], [40.830, -73.955],
+    [40.880, -73.928], [40.878, -73.912], [40.8765, -73.906], [40.871, -73.907], [40.868, -73.912], [40.845, -73.928],
+    [40.834, -73.934], [40.818, -73.933], [40.810, -73.932], [40.800, -73.928], [40.770, -73.940], [40.752, -73.955],
+    [40.745, -73.968], [40.725, -73.970], [40.712, -73.975], [40.706, -73.998], [40.700, -74.010]];
+  var BROOKLYN = [[40.739, -74.050], [40.739, -73.962], [40.728, -73.940], [40.719, -73.928], [40.711, -73.921],
+    [40.7035, -73.911], [40.699, -73.9105], [40.692, -73.895], [40.6905, -73.870], [40.680, -73.863], [40.640, -73.862],
+    [40.570, -73.880], [40.560, -74.050]];
+  function inRing(lat, lon, ring) {
+    var inside = false;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      var a = ring[i], b = ring[j];
+      if ((a[0] > lat) !== (b[0] > lat) && lon < (b[1] - a[1]) * (lat - a[0]) / (b[0] - a[0]) + a[1]) inside = !inside;
+    }
+    return inside;
+  }
+  function boroughOf(lat, lon) {
+    if (lon < -74.05) return 'Staten Island';
+    if (inRing(lat, lon, MANHATTAN)) return 'Manhattan';
+    if (lat > 40.80) return 'Bronx';
+    if (inRing(lat, lon, BROOKLYN)) return 'Brooklyn';
+    return 'Queens';
+  }
+
   function walkSec(meters) {
     return Math.round(meters * STREET_FACTOR / WALK_M_PER_MIN * 60);
   }
@@ -53,7 +80,7 @@
 
   function Subway(data) {
     this.stations = data.stations.map(function (s, i) {
-      return { idx: i, id: s[0], name: s[1], lat: s[2], lon: s[3], routes: [] };
+      return { idx: i, id: s[0], name: s[1], lat: s[2], lon: s[3], borough: boroughOf(s[2], s[3]), routes: [] };
     });
     this.routes = data.routes.map(function (r, i) {
       return { idx: i, id: r[0], label: r[1], color: '#' + r[2], text: '#' + r[3] };
@@ -324,7 +351,9 @@
         return ai - bi || b.routes.length - a.routes.length;
       })
       .slice(0, limit || 8)
-      .map(function (st) { return { station: st.idx, name: st.name, routes: st.routes.map(function (r) { return self.routes[r]; }) }; });
+      .map(function (st) {
+        return { station: st.idx, name: st.name, borough: st.borough, routes: st.routes.map(function (r) { return self.routes[r]; }) };
+      });
   };
 
   var api = { Subway: Subway, haversineM: haversineM, walkSec: walkSec };

@@ -219,7 +219,9 @@
   }
   function isTyping() {
     var a = document.activeElement;
-    return !!a && $app.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+    // A focused search result counts too: moving from the box to its results
+    // must not redraw the card and wipe them.
+    return !!a && $app.contains(a) && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || !!a.closest('.results-box'));
   }
   function isBusy() { return isTyping() || throwing || !!(drag && drag.moved); }
 
@@ -658,32 +660,114 @@
     store.updateRoom(S.code, { meet_time: value }).catch(fail);
   }
 
-  async function searchOriginInline(pid, q) {
-    var box = $('[data-origin-results="' + pid + '"]');
-    if (!box || !q) return;
-    var stations = subway.searchStations(q, 4).map(function (s) {
-      return { label: s.name + ' station', station: subway.stations[s.station].id };
-    });
-    function paint(addresses, note) {
-      var hits = stations.concat(addresses);
-      S.originHits = S.originHits || {};
-      S.originHits[pid] = hits;
-      var b = $('[data-origin-results="' + pid + '"]');
-      if (!b) return;
-      b.hidden = false;
-      var body = hits.length ? hits.map(function (r, i) {
-        var extra = r.station ? '<span class="small muted">subway</span>' : '<span class="small muted">address</span>';
-        return '<button type="button" data-act="pick-origin" data-pid="' + esc(pid) + '" data-i="' + i + '"><span class="grow">' + esc(r.label) + '</span>' + extra + '</button>';
-      }).join('') : '<div class="none">' + esc(note || 'No matches. Try cross streets like "Bedford & N 7th".') + '</div>';
-      if (hits.length && note) body += '<div class="none">' + esc(note) + '</div>';
-      b.innerHTML = body;
-    }
-    paint([], 'Searching addresses…');
-    try {
-      var addrs = await Places.geocode(q);
-      paint(addrs.map(function (a) { return { label: a.label, lat: +a.lat.toFixed(5), lon: +a.lon.toFixed(5) }; }));
-    } catch (err) { paint([], err.message); }
+  // Origin search. Stations are local, so they show as soon as two letters
+  // are typed; addresses go to Nominatim once per pause in typing (and only
+  // for 3+ characters) to stay within its usage policy. A reply that arrives
+  // after the query changed is dropped.
+  var ORIGIN_DEBOUNCE_MS = 300;
+  var originSearch = {};   // pid -> { timer, seq }
+
+  function originState(pid) { return originSearch[pid] || (originSearch[pid] = { timer: 0, seq: 0 }); }
+
+  function originInput(pid) { return $('[data-origin-form="' + pid + '"] input[name="q"]'); }
+
+  function hideOriginResults(pid) {
+    var st = originState(pid);
+    clearTimeout(st.timer); st.seq++;
+    var b = $('[data-origin-results="' + pid + '"]');
+    if (b) { b.hidden = true; b.innerHTML = ''; }
   }
+
+  function stationHits(q) {
+    return subway.searchStations(q, 4).map(function (s) {
+      var st = subway.stations[s.station];
+      var lines = s.routes.map(function (r) { return r.label; }).join(' ');
+      return { label: s.name + (lines ? ' (' + lines + ')' : ''), name: s.name, lines: lines, borough: s.borough,
+        stationIdx: s.station, station: st.id };
+    });
+  }
+
+  // Nominatim often returns the same place twice (a building and its address
+  // node, or two ways of one street); keep the first of each.
+  function dedupeAddresses(list) {
+    var seen = {};
+    return list.filter(function (a) {
+      var kl = 'l:' + a.label.toLowerCase().replace(/\s+/g, ' ').trim();
+      var kp = 'p:' + a.lat.toFixed(4) + ',' + a.lon.toFixed(4);
+      if (seen[kl] || seen[kp]) return false;
+      seen[kl] = seen[kp] = 1;
+      return true;
+    });
+  }
+
+  function paintOriginResults(pid, stations, addresses, note) {
+    var hits = stations.concat(addresses);
+    S.originHits = S.originHits || {};
+    S.originHits[pid] = hits;
+    var b = $('[data-origin-results="' + pid + '"]');
+    if (!b) return;
+    b.hidden = false;
+    var body = hits.map(function (r, i) {
+      var inner, aria;
+      if (r.station) {
+        var hint = r.borough ? '<span class="small muted">' + esc(r.borough) + '</span>' : '';
+        inner = '<span class="grow">' + esc(r.name) + '</span>' + stationBullets(subway.stations[r.stationIdx]) + hint;
+        aria = r.name + ' station' + (r.lines ? ', ' + r.lines + ' trains' : '') + (r.borough ? ', ' + r.borough : '');
+      } else {
+        inner = '<span class="grow">' + esc(r.label) + '</span><span class="small muted">address</span>';
+        aria = r.label + ', address';
+      }
+      return '<button type="button" data-act="pick-origin" data-pid="' + esc(pid) + '" data-i="' + i + '" aria-label="' + esc(aria) + '">' + inner + '</button>';
+    }).join('');
+    if (!hits.length) body = '<div class="none">' + esc(note || 'No matches. Try cross streets like "Bedford & N 7th".') + '</div>';
+    else if (note) body += '<div class="none">' + esc(note) + '</div>';
+    b.innerHTML = body;
+  }
+
+  // now: true for Enter (skip the debounce).
+  function searchOriginInline(pid, q, now) {
+    var st = originState(pid);
+    clearTimeout(st.timer);
+    var seq = ++st.seq;
+    q = (q || '').trim();
+    if (q.length < 2) { hideOriginResults(pid); return; }
+    var stations = stationHits(q);
+    if (q.length < 3) { paintOriginResults(pid, stations, [], stations.length ? '' : 'Keep typing…'); return; }
+    paintOriginResults(pid, stations, [], 'Searching addresses…');
+    st.timer = setTimeout(async function () {
+      var addrs, note = '';
+      try {
+        addrs = dedupeAddresses((await Places.geocode(q)).map(function (a) {
+          return { label: a.label, lat: +a.lat.toFixed(5), lon: +a.lon.toFixed(5) };
+        }));
+      } catch (err) { addrs = []; note = err.message; }
+      var input = originInput(pid);
+      if (seq !== st.seq || !input || input.value.trim() !== q) return;   // stale
+      paintOriginResults(pid, stations, addrs, note);
+    }, now ? 0 : ORIGIN_DEBOUNCE_MS);
+  }
+
+  $app.addEventListener('input', function (e) {
+    var f = e.target.form;
+    if (e.target.name !== 'q' || !f || !f.hasAttribute('data-origin-form')) return;
+    searchOriginInline(f.getAttribute('data-origin-form'), e.target.value);
+  });
+  // Clicking a result keeps focus in the search box (Safari would otherwise
+  // drop focus to the page, letting a pending redraw remove the results).
+  $app.addEventListener('mousedown', function (e) {
+    if (e.target.closest('.results-box button')) e.preventDefault();
+  });
+  $app.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var card = e.target.closest && e.target.closest('.person-card');
+    var box = card && card.querySelector('[data-origin-results]');
+    if (!box || box.hidden) return;
+    var pid = box.getAttribute('data-origin-results');
+    var fromResults = box.contains(e.target);
+    hideOriginResults(pid);
+    if (fromResults) { var i = originInput(pid); if (i) i.focus(); }
+    e.preventDefault();
+  });
 
   async function saveOrigin(pid, origin) {
     var p = peopleList()[personIndex(pid)];
@@ -1757,6 +1841,8 @@
       var hit = (S.originHits && S.originHits[t.dataset.pid] || [])[+t.dataset.i];
       if (!hit) return;
       var origin = hit.station ? { label: hit.label, station: hit.station } : { label: hit.label, lat: hit.lat, lon: hit.lon };
+      hideOriginResults(t.dataset.pid);
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // let the card redraw
       saveOrigin(t.dataset.pid, origin);
     },
     'meet': async function (t) {
@@ -1897,7 +1983,7 @@
     }
     if (f.hasAttribute('data-origin-form')) {
       var pid = f.getAttribute('data-origin-form'), q = f.q.value.trim();
-      if (q) searchOriginInline(pid, q);
+      searchOriginInline(pid, q, true);
     }
   });
 
