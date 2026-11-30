@@ -8,6 +8,8 @@
  *   { room:   {code, name, meet, bill, created_at},
  *     people: [{id, room_code, name, origin, venmo, created_at}],
  *     votes:  [{room_code, person_id, venue_id, venue, vote}] }
+ * room.meet is the chosen stop {station, name, lat, lon, by}, plus
+ * meet.plan {venueId, name, address, ...} once someone locks in a place.
  */
 (function (root) {
   'use strict';
@@ -82,6 +84,12 @@
   // whenever the channel comes back (SUBSCRIBED after the first time) or reports
   // trouble; realtime-js rejoins by itself after CHANNEL_ERROR / TIMED_OUT, but
   // a CLOSED channel stays closed, so rebuild it with a growing delay.
+  // Take a vote back (Undo). Realtime can't filter DELETE events by room, so the
+  // room row is touched afterwards (code set to itself) to wake everyone's refresh.
+  CloudStore.prototype.unvote = async function (code, personId, venueId) {
+    this._check(await this.db.from(T.votes).delete().eq('person_id', personId).eq('venue_id', venueId));
+    this._check(await this.db.from(T.rooms).update({ code: code }).eq('code', code));
+  };
   CloudStore.prototype.subscribe = function (code, onChange) {
     var db = this.db, ch = null, stopped = false, joinedOnce = false, retryTimer = 0, delay = 2000;
     function join() {
@@ -187,6 +195,11 @@
     var i = votes.findIndex(function (v) { return v.person_id === personId && v.venue_id === venue.id; });
     var row = { room_code: code, person_id: personId, venue_id: venue.id, venue: venue, vote: vote };
     if (i >= 0) votes[i] = row; else votes.push(row);
+    this._save(all, code);
+  };
+  LocalStore.prototype.unvote = async function (code, personId, venueId) {
+    var all = this._room(code);
+    all[code].votes = all[code].votes.filter(function (v) { return !(v.person_id === personId && v.venue_id === venueId); });
     this._save(all, code);
   };
   LocalStore.prototype.subscribe = function (code, onChange) {

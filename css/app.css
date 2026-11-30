@@ -689,3 +689,46 @@ dialog h3 { font-size: 18px; color: var(--green); }
 @keyframes match-fade { from { opacity: 0; } }
 @keyframes match-pop { from { transform: scale(0.92); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .match-overlay, .match-card { animation: none; } }
+
+/* ------------------------------------------------------------ tonight's plan, voting progress, undo */
+.plan-card { background: var(--card); border: 1px solid var(--green); border-radius: var(--r-xl); padding: 14px 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; }
+.plan-eyebrow { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--green-mid); text-transform: uppercase; letter-spacing: 0.06em; }
+.plan-eyebrow .icon { width: 14px; height: 14px; }
+.plan-title { margin: 0; font-size: 17px; font-weight: 700; color: var(--green); line-height: 1.3; outline-offset: 3px; }
+.plan-addr { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-soft); }
+.plan-addr .icon { width: 14px; height: 14px; flex: none; }
+.plan-rows { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.plan-row { display: flex; align-items: center; gap: 8px; font-size: 13.5px; min-width: 0; }
+.plan-row .nm { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.plan-row .via { margin-left: auto; flex: none; }
+.plan-row .mins { flex: none; min-width: 48px; text-align: right; font-weight: 600; }
+.plan-row .nostart { margin-left: auto; }
+.plan-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.plan-actions .btn-block { gap: 6px; }
+.plan-links { display: flex; gap: 8px; }
+.plan-links .btn { flex: 1 1 0; min-width: 0; padding: 0 8px; }
+.plan-change { align-self: center; background: none; border: 0; padding: 6px 8px; min-height: 32px; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); text-decoration: underline; cursor: pointer; }
+.plan-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--green-mid); background: var(--green-tint); border-radius: 999px; padding: 4px 10px; flex: none; }
+.plan-tag .icon { width: 13px; height: 13px; }
+.group-picks .pick .btn-sm { padding: 0 10px; flex: none; }
+
+.vote-progress { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; font-size: 12.5px; color: var(--ink-soft); margin: -4px 0 -2px; min-height: 32px; }
+.vote-progress::-webkit-scrollbar { display: none; }
+.vp-item { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+button.vp-item { background: none; border: 1px dashed var(--dash); border-radius: 999px; padding: 2px 8px 2px 2px; min-height: 28px; cursor: pointer; font-size: 12.5px; color: var(--ink-soft); }
+button.vp-item:hover { border-color: var(--green); color: var(--green); }
+.vp-n { max-width: 7ch; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 600; }
+.vp-s.done { color: var(--green-mid); font-weight: 700; }
+.vp-sep { color: var(--dash); flex: none; }
+
+.round-controls { gap: 20px; }
+.round-btn.undo { width: 44px; height: 44px; color: var(--ink-soft); }
+.round-btn.undo svg { width: 18px; height: 18px; stroke-width: 2.2; }
+.btn[data-act="undo"] { gap: 6px; }
+.btn[data-act="undo"] .icon { width: 16px; height: 16px; stroke-width: 2.2; }
+
+.match-banner .mb-txt { flex: 1; min-width: 0; }
+.match-banner .mb-wait { display: block; font-size: 12.5px; color: var(--ink-soft); }
+.match-banner .mb-acts { display: flex; align-items: center; gap: 10px; flex: none; margin-left: auto; }
+.match-banner .mb-acts a { margin-left: 0; }
+.match-wait { margin: -6px 0 10px; font-size: 12.5px; color: var(--ink-soft); }

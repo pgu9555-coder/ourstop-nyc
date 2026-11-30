@@ -18,7 +18,7 @@
   var DEMO_KEY = 'pintu_demo_code';
   function isDemo(code) { return !!code && code === lsGet(DEMO_KEY); }
   function storeFor(code) { return isDemo(code) ? localStore : store; }
-  var Split = window.PintuSplit, Places = window.PintuPlaces;
+    var Split = window.PintuSplit, Places = window.PintuPlaces, Plan = window.PintuPlan;
   var $app = document.getElementById('app');
 
   var subway = null, stationIdx = {};
@@ -56,6 +56,7 @@
     heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
     x: '<path d="M6 6l12 12M18 6L6 18"/>',
     dice: '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2"/><circle cx="15" cy="15" r="1.2"/><circle cx="15" cy="9" r="1.2"/><circle cx="9" cy="15" r="1.2"/>',
+    undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
     food: '<path d="M3 12h18a9 9 0 0 1-18 0z"/><path d="M8 8c0-2 1-3 2-3M12 8c0-2 1-3 2-3M16 8c0-2 1-3 2-3"/>',
   };
   function icon(name, cls) {
@@ -260,7 +261,13 @@
   function show(html) {
     if (S.map) { S.map.remove(); S.map = null; }
     if (S.code && isDemo(S.code)) html = withDemoBanner(html);
+    // A redraw replaces every node; keep focus on a heading that had it (e.g. the plan
+    // card title after "Go here", or the page title after "Change plan").
+    var ae = document.activeElement, inApp = ae && $app.contains(ae);
+    var keepId = inApp && ae.id, keepH1 = inApp && ae.matches('main h1');
     $app.innerHTML = html;
+    var n = keepId ? document.getElementById(keepId) : keepH1 ? $app.querySelector('main h1') : null;
+    if (n && n !== document.activeElement) { if (keepH1) n.tabIndex = -1; n.focus({ preventScroll: true }); }
   }
   // Every demo-room screen says so, right under its top bar.
   function withDemoBanner(html) {
@@ -1014,6 +1021,21 @@
       total: times.reduce(function (a, b) { return a + b; }, 0) };
   }
 
+  // Everyone's trip to one stop: {ids, times, paths} for the people who have a
+  // starting point (same order as peopleList). Used by the Spots page for the chosen
+  // stop and by the plan card. Cached: routing every person is the costly part.
+  var tripsCache = { key: '', val: null };
+  function tripsTo(idx) {
+    var people = peopleList().filter(function (p) { return toSubwayOrigin(p.origin); });
+    var key = JSON.stringify([idx, currentPeriod(), people.map(function (p) { return [p.id, p.origin]; })]);
+    if (tripsCache.key !== key) {
+      var ev = people.length ? evaluateStation(people, idx) : { station: idx, times: [], paths: [], max: 0, total: 0 };
+      ev.ids = people.map(function (p) { return p.id; });
+      tripsCache = { key: key, val: ev };
+    }
+    return tripsCache.val;
+  }
+
   function renderSpots() {
     var meet = S.data.room.meet, t = hangoutTime();
     var res = computeOptions(), people = res.people, options = res.options.slice();
@@ -1026,12 +1048,12 @@
         '</div></main>');
     }
     if (chosenIdx >= 0 && !options.some(function (o) { return o.station === chosenIdx; })) {
-      options.unshift(evaluateStation(people, chosenIdx));
+      options.unshift(tripsTo(chosenIdx));
     }
     var longest = Math.max.apply(null, options.map(function (o) { return o.max; }));
     var fastest = Math.min.apply(null, options.map(function (o) { return mins(o.max); }));
 
-    var html = '<main class="screen">' + head + '<div class="content">' +
+    var html = '<main class="screen">' + head + '<div class="content">' + planCardHTML() +
       '<div class="map-card"><div id="map" role="region" aria-label="Map of everyone\'s starting points and suggested stops"></div></div>' +
       '<p class="leaving-line">Leaving <b>' + esc(whenLabel(t)) + '</b> · ranked by the longest trip, among stops with plenty to eat.</p>';
     options.forEach(function (o, k) {
@@ -1106,12 +1128,25 @@
     });
     return tally;
   }
-  // A match: with two or more people, a place every one of them said yes to.
+  // People in the room who have voted at least once (in people order).
+  function roomVoters() {
+    return Plan.voters(S.data.votes, peopleList().map(function (p) { return p.id; }));
+  }
+  // A match: a place every person who has voted said yes to, once two or more have voted.
   function roomMatches(tally) {
-    tally = tally || voteTally();
-    var total = peopleList().length;
-    return Object.keys(tally).map(function (id) { return tally[id]; })
-      .filter(function (p) { return total >= 2 && p.yes.length === total; });
+    return Plan.matches(tally || voteTally(), roomVoters());
+  }
+  // "Dee hasn't swiped yet" / "Dee and Eve haven't swiped yet" / ''.
+  function notSwipedLine() {
+    var v = roomVoters(), rest = peopleList().filter(function (p) { return v.indexOf(p.id) < 0; }).map(function (p) { return p.name; });
+    if (!rest.length) return '';
+    var names = rest.length === 1 ? rest[0] : rest.length === 2 ? rest[0] + ' and ' + rest[1]
+      : rest.slice(0, 2).join(', ') + ' and ' + (rest.length - 2) + ' more';
+    return names + (rest.length === 1 ? ' hasn\'t' : ' haven\'t') + ' swiped yet';
+  }
+  function votersLiked(m) {
+    var n = roomVoters().length;
+    return m.yes.length + ' of ' + n + ' voters liked';
   }
   function ledgerHref() { return '#/r/' + esc(S.code) + '/ledger'; }
   // Matches this device has already celebrated, per room.
@@ -1156,11 +1191,12 @@
         '<div class="match-body">' +
           '<div class="match-eyebrow"><svg class="icon sm" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>It\'s a match</div>' +
           '<h2 id="matchTitle">' + esc(v.name || 'This place') + '</h2>' +
-          '<p class="match-sub">Everyone liked it' + (v.cuisine ? ' · ' + esc(v.cuisine) : '') + '</p>' +
+          '<p class="match-sub">' + esc(votersLiked(m)) + ' it' + (v.cuisine ? ' · ' + esc(v.cuisine) : '') + '</p>' +
+          (notSwipedLine() ? '<p class="match-wait">' + esc(notSwipedLine()) + '</p>' : '') +
           '<div class="match-actions">' +
             (res ? '<a class="btn btn-outline-quiet" href="' + esc(res.href) + '" target="_blank" rel="noopener">' + esc(res.label) + '</a>' : '') +
             '<a class="btn btn-outline-quiet" href="' + esc(Places.googleMapsLink(v)) + '" target="_blank" rel="noopener">Map</a>' +
-            '<a class="btn btn-primary match-split" href="' + ledgerHref() + '" data-act="match-split">Split the bill</a>' +
+            '<button class="btn btn-primary" type="button" data-act="lock-plan" data-v="' + esc(m.id) + '">Go here</button>' +
           '</div>' +
           '<button class="btn btn-ghost btn-block" type="button" data-act="match-dismiss">Keep swiping</button>' +
         '</div></section></div>';
@@ -1173,9 +1209,156 @@
     if (c) c.focus({ preventScroll: true });
   }
   function matchBannerHTML(m, seeHref) {
+    var wait = notSwipedLine();
     return '<section class="match-banner" role="status"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>' +
-      '<span><b>It\'s a match:</b> everyone liked ' + esc(m.venue.name) + '</span>' +
-      (seeHref ? '<a href="' + seeHref + '">See</a>' : '<a href="' + ledgerHref() + '">Split the bill</a>') + '</section>';
+      '<span class="mb-txt"><b>It\'s a match:</b> ' + esc(votersLiked(m)) + ' ' + esc(m.venue.name) +
+        (wait ? '<span class="mb-wait">' + esc(wait) + '</span>' : '') + '</span>' +
+      '<span class="mb-acts">' + (seeHref ? '<a href="' + seeHref + '">See</a>' : '') +
+        '<button class="btn btn-sm btn-primary" type="button" data-act="lock-plan" data-v="' + esc(m.id) + '" aria-label="Go here: lock in ' + esc(m.venue.name) + '">Go here</button></span>' +
+      '</section>';
+  }
+
+  // ------------------------------------------------------------ tonight's plan (room.meet.plan)
+  function currentPlan() { var m = S.data && S.data.room.meet; return m && m.plan && m.plan.name ? m.plan : null; }
+  // The place behind a venue id: the loaded deck, else the snapshot saved with the votes.
+  function findVenue(id) {
+    var list = S.data.room.meet ? (S.venues[spotKey()] || []) : [];
+    var v = list.filter(function (x) { return x.id === id; })[0];
+    if (v) return v;
+    var row = (S.data.votes || []).filter(function (x) { return x.venue_id === id && x.venue; })[0];
+    return row ? row.venue : null;
+  }
+  // {head: 'Fri 8:00 PM' | 'Leaving now', lead: 'Tonight', time: '8 PM', eyebrow: "Tonight's plan"}
+  function planWhen() {
+    var t = hangoutTime(), today = nyNow().date === t.date, evening = t.min >= 17 * 60;
+    var eyebrow = today ? (evening ? 'Tonight\'s plan' : 'Today\'s plan') : 'Plan for ' + DAY_NAMES[t.dow];
+    if (t.isNow) return { head: 'Leaving now', lead: 'Heading out now', time: '', eyebrow: eyebrow };
+    return { head: DAY_NAMES[t.dow] + ' ' + clock(t.time), lead: today ? (evening ? 'Tonight' : 'Today') : DAY_NAMES[t.dow],
+      time: clock(t.time).replace(':00 ', ' '), eyebrow: eyebrow };
+  }
+  function directionsLink(p) {
+    var dest = p.address ? p.name + ', ' + p.address + ', New York' : p.lat + ',' + p.lon;
+    return 'https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=' + encodeURIComponent(dest);
+  }
+  function planCardHTML() {
+    var plan = currentPlan();
+    if (!plan) return '';
+    var meet = S.data.room.meet, w = planWhen(), idx = stationIdx[meet.station];
+    var trips = idx !== undefined && subway ? tripsTo(idx) : null, res = reserveLink(plan);
+    var rows = peopleList().map(function (p, i) {
+      var k = trips ? trips.ids.indexOf(p.id) : -1;
+      return '<li class="plan-row">' + avatar(p, i, 'xs') + '<span class="nm">' + esc(p.name) + (p.id === S.me ? '<span class="tag-you">You</span>' : '') + '</span>' +
+        (k >= 0
+          ? '<span class="via">' + legsHTML(trips.paths[k]) + '</span><span class="mins num">' + mins(trips.times[k]) + ' min</span>'
+          : '<span class="caption nostart">No starting point yet</span>') + '</li>';
+    }).join('');
+    return '<section class="plan-card" aria-labelledby="planTitle">' +
+      '<div class="plan-eyebrow">' + icon('check', 'sm') + esc(w.eyebrow) + '</div>' +
+      '<h2 class="plan-title" id="planTitle" tabindex="-1"><span class="num">' + esc(w.head) + '</span> · ' + esc(plan.name) + ' · ' + esc(meet.name) + '</h2>' +
+      (plan.address ? '<div class="plan-addr">' + icon('pin', 'sm') + esc(plan.address) + '</div>' : '') +
+      '<ul class="plan-rows" aria-label="Everyone\'s trip to ' + esc(meet.name) + '">' + rows + '</ul>' +
+      '<div class="plan-actions">' +
+        '<button class="btn btn-primary btn-block" type="button" data-act="share-plan">' + icon('share', 'sm') + 'Share plan</button>' +
+        '<div class="plan-links">' +
+          (res ? '<a class="btn btn-sm btn-outline-quiet" href="' + esc(res.href) + '" target="_blank" rel="noopener">Reserve</a>' : '') +
+          '<a class="btn btn-sm btn-outline-quiet" href="' + esc(directionsLink(plan)) + '" target="_blank" rel="noopener">Directions</a>' +
+          '<a class="btn btn-sm btn-outline-quiet" href="' + ledgerHref() + '">Split the bill</a>' +
+        '</div>' +
+        '<button class="plan-change" type="button" data-act="unlock-plan">Change plan</button>' +
+      '</div></section>';
+  }
+  async function lockPlan(id) {
+    var meet = S.data && S.data.room.meet;
+    if (!meet) return;
+    var v = findVenue(id);
+    if (!v) return toast('That place isn\'t loaded yet — try again.');
+    var cur = currentPlan();
+    if (cur && cur.venueId === String(v.id)) return toast(v.name + ' is already the plan');
+    if (!confirm('Lock in ' + v.name + ' for everyone?' + (cur ? ' This replaces ' + cur.name + '.' : ''))) return;
+    var next = Object.assign({}, meet, { plan: Plan.planFrom(v, S.me, new Date().toISOString()) });
+    S.data.room.meet = next;   // optimistic
+    S.celebrate = null;
+    render();
+    var h = $('#planTitle');
+    if (h) h.focus();
+    announce('Plan locked: ' + v.name);
+    try { await store.updateRoom(S.code, { meet: next }); toast('Locked in ' + v.name); }
+    catch (err) { fail(err); refresh(); }
+  }
+  async function unlockPlan() {
+    var meet = S.data && S.data.room.meet, cur = currentPlan();
+    if (!cur) return;
+    if (!confirm('Change the plan? ' + cur.name + ' will be unlocked for everyone.')) return;
+    var next = Object.assign({}, meet);
+    delete next.plan;
+    S.data.room.meet = next;
+    render();
+    var h = $app.querySelector('main h1');
+    if (h) { h.tabIndex = -1; h.focus(); }
+    try { await store.updateRoom(S.code, { meet: next }); toast('Plan unlocked — pick another place'); }
+    catch (err) { fail(err); refresh(); }
+  }
+  async function sharePlan() {
+    var plan = currentPlan();
+    if (!plan) return;
+    var w = planWhen();
+    var text = Plan.shareText(plan, { lead: w.lead, time: w.time }, S.data.room.meet.name, roomUrl(S.code) + '/room');
+    if (navigator.share) {
+      try { await navigator.share({ title: plan.name + ' · Pintu', text: text }); return; }
+      catch (e) { if (e.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(text); toast('Plan copied — paste it in the group chat.'); }
+    catch (e) { prompt('Copy the plan:', text); }
+  }
+
+  // "Ana ✓ · Ben 12/192 · Cai —" under the Pick a spot title. Tapping someone
+  // who hasn't voted shares a nudge with the invite link.
+  function voteProgressHTML(list) {
+    var people = peopleList();
+    if (people.length < 2) return '';
+    // The deck is the "All" filter (meals; cafés and dessert are opt-in), same as the n / N counter.
+    var deck = list ? list.filter(function (v) { return !Places.NOT_MEALS[Places.topGroup(v.group || Places.groupOf(v.cuisine, v.kind))]; }) : null;
+    var prog = Plan.progress(people.map(function (p) { return p.id; }), S.data.votes, deck ? deck.map(function (v) { return v.id; }) : null);
+    return '<div class="vote-progress" role="group" aria-label="Who has swiped">' + people.map(function (p, i) {
+      var g = prog[p.id], mark, sr;
+      if (g.state === 'done') { mark = '<span class="vp-s done" aria-hidden="true">✓</span>'; sr = 'finished'; }
+      else if (g.state === 'progress') { mark = '<span class="vp-s num" aria-hidden="true">' + g.n + (g.N ? '/' + g.N : '') + '</span>'; sr = g.n + (g.N ? ' of ' + g.N : '') + ' places'; }
+      else { mark = '<span class="vp-s none" aria-hidden="true">—</span>'; sr = 'no votes yet'; }
+      var inner = avatar(p, i, 'xs') + '<span class="vp-n">' + esc(p.name) + '</span>' + mark;
+      return (i ? '<span class="vp-sep" aria-hidden="true">·</span>' : '') + (g.state === 'none' && p.id !== S.me
+        ? '<button type="button" class="vp-item nudge" data-act="nudge" data-id="' + esc(p.id) + '" aria-label="' + esc(p.name) + ': ' + sr + '. Nudge ' + esc(p.name) + '">' + inner + '</button>'
+        : '<span class="vp-item" role="img" aria-label="' + esc(p.name) + ': ' + sr + '">' + inner + '</span>');
+    }).join('') + '</div>';
+  }
+
+  // ------------------------------------------------------------ undo (this device's votes)
+  var undoStack = [];   // [{code, me, venueId, vote, name}], newest last
+  function lastUndo() {
+    while (undoStack.length) {
+      var e = undoStack[undoStack.length - 1];
+      if (e.code !== S.code || e.me !== S.me) return null;
+      var still = (S.data.votes || []).some(function (v) { return v.person_id === e.me && v.venue_id === e.venueId && v.vote === e.vote; });
+      if (still) return e;
+      undoStack.pop();   // changed elsewhere (another tab, person removed): nothing to take back
+    }
+    return null;
+  }
+  function unmarkMatchSeen(id) {
+    lsSet(seenMatchKey(), JSON.stringify(seenMatches().filter(function (x) { return x !== id; })));
+  }
+  async function undoVote() {
+    if (!S.data || !S.me || throwing || drag) return;
+    var e = lastUndo();
+    if (!e) return toast('Nothing to undo');
+    undoStack.pop();
+    S.data.votes = S.data.votes.filter(function (v) { return !(v.person_id === e.me && v.venue_id === e.venueId); });
+    if (S.celebrate && S.celebrate.id === e.venueId) S.celebrate = null;
+    // Let a match that this undo breaks celebrate again if it comes back.
+    if (!roomMatches().some(function (m) { return m.id === e.venueId; })) unmarkMatchSeen(e.venueId);
+    S.pickId = e.venueId;   // the card comes back on top
+    render();
+    toast('Undid ' + (e.vote > 0 ? 'Like' : 'Pass') + ' on ' + e.name);
+    try { await store.unvote(e.code, e.me, e.venueId); } catch (err) { fail(err); refresh(); }
   }
   function isClosedAt(v, t) { return window.PintuHours.isOpenAt(v.hours, t.dow, t.min) === false; }
   function isOpenKnown(v, t) { return window.PintuHours.isOpenAt(v.hours, t.dow, t.min) === true; }
@@ -1317,6 +1500,8 @@
     var venue = (S.venues[spotKey()] || []).find(function (x) { return x.id === venueId; });
     if (!venue) return;
     S.pickId = null;
+    undoStack.push({ code: S.code, me: S.me, venueId: venue.id, vote: vote, name: venue.name });
+    if (undoStack.length > 100) undoStack.shift();
     S.data.votes = (S.data.votes || []).filter(function (x) { return !(x.person_id === S.me && x.venue_id === venue.id); })
       .concat([{ person_id: S.me, venue_id: venue.id, venue: venue, vote: vote }]);
     render();
@@ -1459,15 +1644,15 @@
                 : (reserve ? bookingLinksHTML(v, t) : (safeUrl(v.website) ? '<a href="' + esc(safeUrl(v.website)) + '" target="_blank" rel="noopener">Website</a>' : ''))) +
             '</div></div></article>';
         body = '<div class="deck"><div class="stack-wrap"><div class="stack-back b2"></div><div class="stack-back b1"></div>' + card + '</div></div>' +
-          '<div class="round-controls">' +
+          '<div class="round-controls">' + undoButtonHTML('round-btn undo') +
             '<button class="round-btn skip" type="button" data-act="vote" data-v="' + esc(v.id) + '" data-vote="-1" aria-label="Pass on ' + esc(v.name) + '">' + icon('x') + '</button>' +
             '<button class="round-btn dice" type="button" data-act="dice" aria-label="Pick a random place for me">' + icon('dice') + '</button>' +
             '<button class="round-btn like" type="button" data-act="vote" data-v="' + esc(v.id) + '" data-vote="1" aria-label="I\'d go to ' + esc(v.name) + '">' + icon('heart') + '</button>' +
           '</div>' +
-          '<p class="footer-note" style="margin-top:0">In a room, a place everyone likes becomes a match.</p>';
+          '<p class="footer-note" style="margin-top:0">A place everyone who has swiped likes becomes a match. Undo: Backspace.</p>';
       } else {
         body = '<div class="panel"><div class="empty">' + (filter === 'all' && !S.foodOpen ? 'You\'ve seen all the places near ' + esc(meet.name) + '.' : 'No more places match this filter.') +
-          '</div>' + (S.venueRadius < 1000 && !(list[0] && list[0].src === 'nyc') ? '<button class="btn btn-outline btn-block" type="button" data-act="wider">Show places a bit farther away</button>' : '') +
+          '</div>' + (lastUndo() ? undoButtonHTML('btn btn-outline btn-block', true) : '') + (S.venueRadius < 1000 && !(list[0] && list[0].src === 'nyc') ? '<button class="btn btn-outline btn-block" type="button" data-act="wider">Show places a bit farther away</button>' : '') +
           (filter !== 'all' || S.foodOpen ? '<button class="btn btn-outline btn-block" type="button" data-act="food-filter" data-f="reset">Show all places</button>' : '') + '</div>';
       }
     }
@@ -1475,15 +1660,18 @@
     var picks = Object.keys(tally).map(function (id) { return tally[id]; })
       .filter(function (p) { return p.yes.length; })
       .sort(function (a, b) { return b.yes.length - a.yes.length || a.no.length - b.no.length; }).slice(0, 8);
-    var matches = roomMatches(tally);
-    var celebrate = list ? celebrationFor(matches) : null;
-    var picksHTML = (matches.length ? matchBannerHTML(matches[0]) : '') + (!picks.length ? '<div class="empty">Places someone likes will show up here.</div>' :
+    var matches = roomMatches(tally), plan = currentPlan(), nVoters = roomVoters().length;
+    var celebrate = list && !plan ? celebrationFor(matches) : null;
+    var picksHTML = (matches.length && !plan ? matchBannerHTML(matches[0]) : '') + (!picks.length ? '<div class="empty">Places someone likes will show up here.</div>' :
       '<div class="group-picks">' + picks.map(function (p) {
-        var closed = isClosedAt(p.venue, t);
-        return '<div class="pick"><span class="count num' + (p.yes.length === total ? ' all' : '') + '">' + p.yes.length + '</span>' +
+        var closed = isClosedAt(p.venue, t), all = nVoters >= 2 && p.yes.length === nVoters, isPlan = plan && plan.venueId === String(p.id);
+        return '<div class="pick"><span class="count num' + (all ? ' all' : '') + '">' + p.yes.length + '</span>' +
           '<div class="pname">' + esc(p.venue.name) + (closed ? ' <span class="closed-tag">Closed then</span>' : '') +
-            '<div class="likes">' + esc(p.yes.map(personName).join(', ')) + (p.yes.length === total ? ' — everyone' : '') + '</div></div>' +
-          '<a class="btn btn-sm btn-outline-quiet" target="_blank" rel="noopener" href="' + esc(Places.googleMapsLink(p.venue)) + '">Map</a></div>';
+            '<div class="likes">' + esc(p.yes.map(personName).join(', ')) + (all ? (nVoters === total ? ' — everyone' : ' — every voter') : '') + '</div></div>' +
+          '<a class="btn btn-sm btn-outline-quiet" target="_blank" rel="noopener" href="' + esc(Places.googleMapsLink(p.venue)) + '" aria-label="Map of ' + esc(p.venue.name) + '">Map</a>' +
+          (isPlan ? '<span class="plan-tag">' + icon('check', 'sm') + 'Plan</span>'
+            : '<button class="btn btn-sm btn-primary" type="button" data-act="lock-plan" data-v="' + esc(p.id) + '" aria-label="Go here: lock in ' + esc(p.venue.name) + '">Go here</button>') +
+          '</div>';
       }).join('') + '</div>');
 
     // Keep keyboard focus on the same control across the redraw (the old nodes are
@@ -1492,9 +1680,10 @@
     if (ae && $app.contains(ae)) {
       if (ae.classList.contains('venue-card')) keepFocus = '.venue-card';
       else if (ae.closest('.round-controls')) keepFocus = '.round-controls [data-act="' + ae.dataset.act + '"]' + (ae.dataset.vote ? '[data-vote="' + ae.dataset.vote + '"]' : '');
+      else if (ae.dataset.act === 'undo') keepFocus = '[data-act="undo"]';
     }
     var wasOpen = !!$app.querySelector('.match-overlay');
-    show('<main class="screen">' + head + '<div class="content">' + filters + body +
+    show('<main class="screen">' + head + '<div class="content">' + planCardHTML() + voteProgressHTML(list) + filters + body +
       '<h3 class="section-label" style="margin-top:6px">Group picks</h3>' + picksHTML + '</div></main>' +
       (celebrate ? matchCelebrationHTML(celebrate) : ''));
     if (celebrate) {
@@ -1510,7 +1699,9 @@
     var count = $('#foodCount');
     if (count && list && S.me) count.textContent = Math.min(deckSeen + 1, deckTotal) + ' / ' + deckTotal;
     if (keepFocus) {
-      var c = $app.querySelector(keepFocus) || $app.querySelector('.venue-card') || $app.querySelector('.content .panel button, .content .panel a');
+      var c = $app.querySelector(keepFocus);
+      if (c && c.disabled) c = null;   // e.g. Undo with nothing left to undo
+      c = c || $app.querySelector('.venue-card') || $app.querySelector('.content .panel button, .content .panel a');
       if (!c) { c = $app.querySelector('.content .empty'); if (c) c.tabIndex = -1; }
       if (c) c.focus({ preventScroll: true });
     }
@@ -1547,6 +1738,13 @@
     });
   }
 
+  function undoButtonHTML(cls, withText) {
+    var e = lastUndo();
+    var label = e ? 'Undo ' + (e.vote > 0 ? 'like' : 'pass') + ' on ' + e.name : 'Undo last vote (nothing to undo)';
+    return '<button class="' + cls + '" type="button" data-act="undo" aria-label="' + esc(label) + '" title="Undo (Backspace)"' + (e ? '' : ' disabled') + '>' +
+      icon('undo') + (withText ? 'Undo last vote' : '') + '</button>';
+  }
+
   function labelFor(kind) {
     return { restaurant: 'Restaurant', fast_food: 'Quick bite', food_court: 'Food hall', bar: 'Bar', pub: 'Pub',
       biergarten: 'Beer garden', cafe: 'Café', ice_cream: 'Dessert' }[kind] || 'Place';
@@ -1568,9 +1766,9 @@
   // ------------------------------------------------------------ room code + members
   function renderShare() {
     var room = S.data.room, people = peopleList(), ready = people.filter(function (p) { return p.origin; }).length;
-    var total = people.length, matches = roomMatches();
+    var total = people.length, matches = roomMatches(), plan = currentPlan();
     var html = '<main class="screen">' + topbar('Meetup room', roomHeaderBack(''), '<span class="slot"></span>') +
-      '<div class="content">' +
+      '<div class="content">' + planCardHTML() +
       '<section class="code-card" aria-label="Room code">' +
         '<div class="top"><span class="label">Room code</span>' +
           '<span class="live">' + (storeFor(S.code).mode === 'cloud' ? '<span class="live-dot" aria-hidden="true"></span>Live' : 'This browser') + '</span></div>' +
@@ -1591,7 +1789,7 @@
             (p.origin ? '<span class="tick">' + '<svg class="icon sm" viewBox="0 0 24 24" aria-label="Ready" role="img">' + ICON.check + '</svg></span>' : '') + '</div>';
         }).join('') : '<div class="empty">Nobody yet.</div>') +
       '</section>' +
-      (matches.length
+      (matches.length && !plan
         ? matchBannerHTML(matches[0], '#/r/' + esc(S.code) + '/food') +
           '<a class="btn btn-outline btn-block" href="' + ledgerHref() + '">' + icon('dollar', 'sm') + 'Split the bill</a>'
         : '') +
@@ -1899,13 +2097,15 @@
     } catch (e) { prompt('Copy this invite link:', url); }
   }
   // Share sheet where the device has one; otherwise copy the link and say so.
-  async function shareInvite() {
+  // text: what goes before the link (default: the invite sentence), e.g. "Nudge Dee:".
+  async function shareInvite(text) {
     var url = inviteUrl();
+    text = text || inviteText();
     if (navigator.share) {
-      try { await navigator.share({ title: S.data.room.name + ' · Pintu', text: inviteText(), url: url }); return; }
+      try { await navigator.share({ title: S.data.room.name + ' · Pintu', text: text, url: url }); return; }
       catch (e) { if (e.name === 'AbortError') return; }
     }
-    try { await navigator.clipboard.writeText(inviteText() + ' ' + url); toast('Invite link copied — paste it in the group chat.'); }
+    try { await navigator.clipboard.writeText(text + ' ' + url); toast('Invite link copied — paste it in the group chat.'); }
     catch (e) { prompt('Copy this invite link:', url); }
   }
 
@@ -2125,7 +2325,8 @@
       saveOrigin(t.dataset.pid, origin);
     },
     'meet': async function (t) {
-      var st = subway.stations[+t.dataset.station];
+      var st = subway.stations[+t.dataset.station], plan = currentPlan();
+      if (plan && !confirm('Meet at ' + st.name + ' instead? That clears the plan for ' + plan.name + '.')) return;
       t.disabled = true;
       try {
         S.data.room.meet = { station: st.id, name: st.name, lat: st.lat, lon: st.lon, by: S.me };   // optimistic
@@ -2156,6 +2357,14 @@
     'match-dismiss': function () { dismissMatch(); },
     'match-dismiss-bg': function (t, e) { if (e.target === t) dismissMatch(); },
     'match-split': function () { S.celebrate = null; },
+    'lock-plan': function (t) { lockPlan(t.dataset.v); },
+    'unlock-plan': function () { unlockPlan(); },
+    'share-plan': function () { sharePlan(); },
+    'undo': function () { undoVote(); },
+    'nudge': function (t) {
+      var p = peopleList()[personIndex(t.dataset.id)];
+      if (p) shareInvite('Nudge ' + p.name + ':');
+    },
     'copy-link': function (t) { copyInvite(t); },
     'share': function () { shareInvite(); },
     'invite': function () { shareInvite(); },
@@ -2195,6 +2404,14 @@
   };
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && $app.querySelector('.match-overlay')) dismissMatch();
+    // Backspace or U takes back this device's last vote on the deck.
+    if ((e.key === 'Backspace' || e.key === 'u' || e.key === 'U') && !e.altKey && !e.ctrlKey && !e.metaKey && S.route === 'food' && S.me) {
+      var tg = e.target;
+      if (tg && (/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName) || tg.isContentEditable)) return;
+      if (document.querySelector('dialog[open]') || $app.querySelector('.match-overlay')) return;
+      e.preventDefault();
+      undoVote();
+    }
   });
   $app.addEventListener('click', function (e) {
     var t = e.target.closest('[data-act]');

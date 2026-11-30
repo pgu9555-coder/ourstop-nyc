@@ -595,3 +595,50 @@ test('photo API: allowed hosts (built-in + PHOTO_ALLOWED_HOSTS) and per-IP limit
   console.log(failed ? `\n${failed} failed` : '\nall passed');
   process.exit(failed ? 1 : 0);
 })();
+// --- group decision (js/plan.js) ---------------------------------------------
+const Plan = require('../js/plan.js');
+const tallyOf = (votes) => {
+  const t = {};
+  for (const v of votes) {
+    const e = t[v.venue_id] || (t[v.venue_id] = { id: v.venue_id, venue: { name: v.venue_id }, yes: [], no: [] });
+    (v.vote > 0 ? e.yes : e.no).push(v.person_id);
+  }
+  return t;
+};
+test('match counts only people who have voted', () => {
+  const votes = [{ person_id: 'a', venue_id: 'x', vote: 1 }, { person_id: 'b', venue_id: 'x', vote: 1 },
+    { person_id: 'b', venue_id: 'y', vote: 1 }];
+  const voters = Plan.voters(votes, ['a', 'b', 'c']);
+  assert.deepStrictEqual(voters, ['a', 'b']);
+  assert.deepStrictEqual(Plan.matches(tallyOf(votes), voters).map((m) => m.id), ['x']);
+});
+test('no match with a single voter, or when a voter passed', () => {
+  const one = [{ person_id: 'a', venue_id: 'x', vote: 1 }];
+  assert.strictEqual(Plan.matches(tallyOf(one), Plan.voters(one, ['a', 'b'])).length, 0);
+  const pass = one.concat([{ person_id: 'b', venue_id: 'x', vote: -1 }]);
+  assert.strictEqual(Plan.matches(tallyOf(pass), Plan.voters(pass, ['a', 'b'])).length, 0);
+});
+test('a new voter who passes breaks an unlocked match', () => {
+  const votes = [{ person_id: 'a', venue_id: 'x', vote: 1 }, { person_id: 'b', venue_id: 'x', vote: 1 },
+    { person_id: 'c', venue_id: 'z', vote: -1 }];
+  assert.strictEqual(Plan.matches(tallyOf(votes), Plan.voters(votes, ['a', 'b', 'c'])).length, 0);
+});
+test('progress: done, in progress, none', () => {
+  const votes = [{ person_id: 'a', venue_id: 'x' }, { person_id: 'a', venue_id: 'y' }, { person_id: 'b', venue_id: 'x' },
+    { person_id: 'b', venue_id: 'old' }];
+  const p = Plan.progress(['a', 'b', 'c'], votes, ['x', 'y']);
+  assert.deepStrictEqual(p.a, { n: 2, N: 2, state: 'done' });
+  assert.deepStrictEqual(p.b, { n: 1, N: 2, state: 'progress' });
+  assert.deepStrictEqual(p.c, { n: 0, N: 2, state: 'none' });
+  assert.strictEqual(Plan.progress(['a'], votes, null).a.state, 'progress');
+});
+test('planFrom keeps it small; shareText reads like a message', () => {
+  const p = Plan.planFrom({ id: 'osm1', name: 'Seahorse', address: '201 Park Ave S', lat: 40.7, lon: -73.9,
+    website: 'https://x.example', hours: 'Mo-Su 11:00-22:00', image: 'https://x/a.jpg' }, 'me', '2026-01-01T00:00:00Z');
+  assert.deepStrictEqual(Object.keys(p).sort(), ['address', 'at', 'lat', 'lockedBy', 'lon', 'name', 'venueId', 'website']);
+  assert.strictEqual(Plan.shareText(p, { lead: 'Tonight', time: '8 PM' }, '14 St-Union Sq', 'https://p/#/r/ABC'),
+    'Tonight: Seahorse, 201 Park Ave S, 8 PM. Closest stop 14 St-Union Sq. Plan: https://p/#/r/ABC');
+});
+
+console.log(failed ? `\n${failed} failed` : '\nall passed');
+process.exit(failed ? 1 : 0);
