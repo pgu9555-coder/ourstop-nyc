@@ -635,6 +635,13 @@ test('progress: done, in progress, none', () => {
   assert.deepStrictEqual(p.c, { n: 0, N: 2, state: 'none' });
   assert.strictEqual(Plan.progress(['a'], votes, null).a.state, 'progress');
 });
+test('seedSeen: first open marks current matches + plan as seen; an existing list is kept', () => {
+  assert.deepStrictEqual(Plan.seedSeen(null, ['x', 'y'], 'z'), ['x', 'y', 'z']);
+  assert.deepStrictEqual(Plan.seedSeen(undefined, ['x'], 'x'), ['x'], 'no duplicates');
+  assert.deepStrictEqual(Plan.seedSeen(null, [], null), [], 'new room: empty list so later matches celebrate');
+  assert.strictEqual(Plan.seedSeen('[]', ['x'], 'z'), null, 'a list already exists (even empty): leave it');
+  assert.strictEqual(Plan.seedSeen('["x"]', ['x', 'y'], null), null);
+});
 test('planFrom keeps it small; shareText reads like a message', () => {
   const p = Plan.planFrom({ id: 'osm1', name: 'Seahorse', address: '201 Park Ave S', lat: 40.7, lon: -73.9,
     website: 'https://x.example', hours: 'Mo-Su 11:00-22:00', image: 'https://x/a.jpg' }, 'me', '2026-01-01T00:00:00Z');

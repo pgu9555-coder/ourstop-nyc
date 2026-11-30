@@ -5,6 +5,7 @@
  *   progress(peopleIds, votes, ids) how far each person is through the deck
  *   planFrom(venue, by, at)         the small {venueId, name, ...} stored in room.meet.plan
  *   shareText(plan, when, stop, url)
+ *   seedSeen(stored, matchIds, planId) first-open seed for the "matches already celebrated" list
  */
 (function (root) {
   'use strict';
@@ -69,7 +70,22 @@
     return s;
   }
 
-  var api = { voters: voters, matches: matches, progress: progress, planFrom: planFrom, shareText: shareText };
+  // The per-device list of celebrated matches only exists since the overlay
+  // shipped. stored: the raw localStorage value (null when the key is absent).
+  // When there is no list yet, everything that is already a match (and the
+  // locked plan's venue) counts as seen, so opening an old room never
+  // re-celebrates; only matches that appear later do. Returns the list to
+  // save, or null when a list already exists (leave it alone).
+  function seedSeen(stored, matchIds, planId) {
+    if (stored !== null && stored !== undefined) return null;
+    var out = [];
+    (matchIds || []).concat(planId ? [String(planId)] : []).forEach(function (id) {
+      if (id != null && out.indexOf(id) < 0) out.push(id);
+    });
+    return out.slice(-50);
+  }
+
+  var api = { voters: voters, matches: matches, progress: progress, planFrom: planFrom, shareText: shareText, seedSeen: seedSeen };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PintuPlan = api;
 })(typeof window !== 'undefined' ? window : this);

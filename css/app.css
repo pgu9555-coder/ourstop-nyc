@@ -742,3 +742,6 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
 .match-banner .mb-acts { display: flex; align-items: center; gap: 10px; flex: none; margin-left: auto; }
 .match-banner .mb-acts a { margin-left: 0; }
 .match-wait { margin: -6px 0 10px; font-size: 12.5px; color: var(--ink-soft); }
+
+/* Plan card: my row when I have no starting point yet */
+.plan-row .nostart-add { margin-left: auto; flex: none; font-weight: 600; color: var(--coral-ink); text-decoration: underline; text-underline-offset: 2px; }

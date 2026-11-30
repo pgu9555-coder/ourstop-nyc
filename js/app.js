@@ -33,7 +33,7 @@
     route: null, code: null, data: null, me: null, unsub: null, dirty: false, tripFilter: 'all',
     map: null, optionsKey: '', options: [], optionsPeople: [], addingFriend: false, originHits: {},
     venueKind: 'food', venueRadius: 600, venues: {}, venueLoading: false, venueError: '', pickId: null, foodFilter: 'all',
-    whenOpen: false,
+    whenOpen: false, planSeen: {},
   };
 
   // ------------------------------------------------------------ icons (copied from the mockups)
@@ -658,6 +658,8 @@
       if (loadErr) return renderUnreachable(code, r);
       if (!S.data) return renderNotFound(code);
       S.unsub = storeFor(code).subscribe(code, refresh);
+      seedSeenMatches();
+      S.planSeen[code] = planStamp(currentPlan());   // a plan already locked when we open isn't news
     }
     S.me = meFor(code);
     if (r.name === 'where' && isLedgerRoom()) { location.replace('#/r/' + code + '/ledger'); return; }
@@ -679,7 +681,7 @@
     var code = S.code;
     try {
       var d = await storeFor(code).load(code);
-      if (d && S.code === code) { S.data = d; S.me = meFor(code) || S.me; render(); }
+      if (d && S.code === code) { S.data = d; S.me = meFor(code) || S.me; render(); noticePlan(); }
     } catch (err) { console.warn(err); }
     refreshing = false;
     if (refreshAgain) { refreshAgain = false; refresh(); }
@@ -786,6 +788,12 @@
     show(html);
     if (addingFriend) { var f = $('#addFriendForm input'); if (f) setTimeout(function () { f.focus(); }, 0); }
     S.addingFriend = false;
+    if (S.focusOrigin) {   // came from "Add where you're coming from" on the plan card
+      var fpid = S.focusOrigin, card = $('[data-person="' + fpid + '"]'), inp = originInput(fpid);
+      S.focusOrigin = null;
+      if (card) card.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' });
+      if (inp) inp.focus({ preventScroll: true });
+    }
   }
 
   // A big, obvious way to bring friends in: the top-bar code pill alone was easy to miss.
@@ -1196,6 +1204,14 @@
     var a = seenMatches();
     if (a.indexOf(id) < 0) { a.push(id); lsSet(seenMatchKey(), JSON.stringify(a.slice(-50))); }
   }
+  // Rooms from before the seen-list existed have no key on this device: count
+  // what is already a match (and the locked plan) as seen, silently, so opening
+  // an old room never pops "It's a match" for last week's pick.
+  function seedSeenMatches() {
+    var p = currentPlan();
+    var seed = Plan.seedSeen(lsGet(seenMatchKey()), roomMatches().map(function (m) { return m.id; }), p && p.venueId);
+    if (seed) lsSet(seenMatchKey(), JSON.stringify(seed));
+  }
   // Which match (if any) the food page celebrates. Picked during render, so a
   // match that arrives with someone else's vote (refresh) shows up too. It is
   // marked seen as soon as it shows, and stays up until dismissed.
@@ -1262,7 +1278,22 @@
   }
 
   // ------------------------------------------------------------ tonight's plan (room.meet.plan)
-  function currentPlan() { var m = S.data && S.data.room.meet; return m && m.plan && m.plan.name ? m.plan : null; }
+  function currentPlan() { return planOf(S.data && S.data.room.meet); }
+  function planOf(meet) { return meet && meet.plan && meet.plan.name ? meet.plan : null; }
+  // Identifies one lock: the same place locked again later is a new lock.
+  function planStamp(p) { return p ? (p.at || '') + '|' + p.venueId : ''; }
+  function nameOf(pid) {
+    if (pid && pid === S.me) return 'You';
+    var p = peopleList()[personIndex(pid)];
+    return p ? p.name : 'Someone';
+  }
+  // After a reload: someone else locked (or re-locked) a plan. Toast it once.
+  function noticePlan() {
+    var code = S.code, p = currentPlan(), stamp = planStamp(p), prev = S.planSeen[code];
+    S.planSeen[code] = stamp;
+    if (!p || prev === undefined || stamp === prev || (S.me && p.lockedBy === S.me)) return;
+    toast(nameOf(p.lockedBy) + ' locked in ' + p.name);
+  }
   // The place behind a venue id: the loaded deck, else the snapshot saved with the votes.
   function findVenue(id) {
     var list = S.data.room.meet ? (S.venues[spotKey()] || []) : [];
@@ -1293,7 +1324,9 @@
       return '<li class="plan-row">' + avatar(p, i, 'xs') + '<span class="nm">' + esc(p.name) + (p.id === S.me ? '<span class="tag-you">You</span>' : '') + '</span>' +
         (k >= 0
           ? '<span class="via">' + legsHTML(trips.paths[k]) + '</span><span class="mins num">' + mins(trips.times[k]) + ' min</span>'
-          : '<span class="caption nostart">No starting point yet</span>') + '</li>';
+          : p.id === S.me
+            ? '<a class="nostart-add" href="#/r/' + esc(S.code) + '" data-act="add-origin">Add where you\'re coming from</a>'
+            : '<span class="caption nostart">— no starting point</span>') + '</li>';
     }).join('');
     return '<section class="plan-card" aria-labelledby="planTitle">' +
       '<div class="plan-eyebrow">' + icon('check', 'sm') + esc(w.eyebrow) + '</div>' +
@@ -1318,14 +1351,30 @@
     var cur = currentPlan();
     if (cur && cur.venueId === String(v.id)) return toast(v.name + ' is already the plan');
     if (!confirm('Lock in ' + v.name + ' for everyone?' + (cur ? ' This replaces ' + cur.name + '.' : ''))) return;
-    var next = Object.assign({}, meet, { plan: Plan.planFrom(v, S.me, new Date().toISOString()) });
+    // Two people can tap "Go here" at the same moment. Re-read the room first:
+    // if someone else locked a plan since we loaded it, keep theirs (no silent
+    // last-writer-wins) and show it. Still read-then-write, so a lock landing in
+    // the gap between this read and the write can be lost; this closes the
+    // common case where the other lock simply hasn't reached this phone yet.
+    var code = S.code, fresh;
+    try { fresh = await storeFor(code).load(code); } catch (err) { return fail(err); }
+    if (S.code !== code || !S.data) return;
+    var fm = fresh && fresh.room.meet, fp = planOf(fm);
+    if (fp && planStamp(fp) !== planStamp(cur)) {
+      S.data = fresh; S.me = meFor(code) || S.me; S.planSeen[code] = planStamp(fp); S.celebrate = null;
+      render();
+      return toast(fp.venueId === String(v.id) ? fp.name + ' is already the plan' : nameOf(fp.lockedBy) + ' already locked in ' + fp.name);
+    }
+    var base = fm && fm.station === meet.station ? fm : meet;
+    var next = Object.assign({}, base, { plan: Plan.planFrom(v, S.me, new Date().toISOString()) });
+    S.planSeen[code] = planStamp(next.plan);
     S.data.room.meet = next;   // optimistic
     S.celebrate = null;
     render();
     var h = $('#planTitle');
     if (h) h.focus();
     announce('Plan locked: ' + v.name);
-    try { await storeFor(S.code).updateRoom(S.code, { meet: next }); toast('Locked in ' + v.name); }
+    try { await storeFor(code).updateRoom(code, { meet: next }); toast('Locked in ' + v.name); }
     catch (err) { fail(err); refresh(); }
   }
   async function unlockPlan() {
@@ -2445,6 +2494,7 @@
     'match-split': function () { S.celebrate = null; S.handoff = S.code; },   // the ledger picks this up (matchHandoff)
     'lock-plan': function (t) { lockPlan(t.dataset.v); },
     'unlock-plan': function () { unlockPlan(); },
+    'add-origin': function () { S.focusOrigin = S.me; },   // the link opens the room screen; renderWhere scrolls to my card
     'share-plan': function () { sharePlan(); },
     'undo': function () { undoVote(); },
     'nudge': function (t) {
