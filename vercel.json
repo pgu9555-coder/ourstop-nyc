@@ -1,6 +1,11 @@
 {
   "buildCommand": "npm run vercel-build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/*.js": {
+      "excludeFiles": "{dist,data,design,vendor,img,scripts,supabase,tests,css,js}/**"
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",
