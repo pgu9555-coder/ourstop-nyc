@@ -27,13 +27,21 @@
     return '$' + (cents / 100).toFixed(2);
   }
 
-  /** "$1,234.5" -> 123450 cents. Anything else (negative, 1e3, 1.234, empty) -> null. */
+  /** "$1,234.5" -> 123450 cents, ".5" -> 50. Anything else (negative, 1e3, 1.234, ".", empty) -> null. */
   function parseMoney(text) {
     var s = String(text == null ? '' : text).replace(/[$,\s]/g, '');
-    var m = /^(\d+)(?:\.(\d{0,2}))?$/.exec(s);
+    var m = /^(\d+)(?:\.(\d{0,2}))?$/.exec(s) || /^()\.(\d{1,2})$/.exec(s);
     if (!m) return null;
-    var cents = parseInt(m[1], 10) * 100 + parseInt(((m[2] || '') + '00').slice(0, 2), 10);
+    var cents = parseInt(m[1] || '0', 10) * 100 + parseInt(((m[2] || '') + '00').slice(0, 2), 10);
     return Number.isSafeInteger(cents) ? cents : null;
+  }
+
+  /** Tip field: "18", "18.5", "18%" -> number 0-100. Anything else (blank, -5, 101, junk) -> null. */
+  function parseTipPct(text) {
+    var s = String(text == null ? '' : text).replace(/[%\s]/g, '');
+    if (!/^(\d+(\.\d*)?|\.\d+)$/.test(s)) return null;
+    var n = parseFloat(s);
+    return n >= 0 && n <= 100 ? n : null;
   }
 
   /** Venmo payment link that opens the app (or the web) prefilled. */
@@ -102,7 +110,7 @@
   }
 
   var api = { NYC_TAX: NYC_TAX, allocate: allocate, expenseTotal: expenseTotal, settle: settle,
-    money: money, parseMoney: parseMoney, venmoLink: venmoLink };
+    money: money, parseMoney: parseMoney, parseTipPct: parseTipPct, venmoLink: venmoLink };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PintuSplit = api;
 })(typeof window !== 'undefined' ? window : this);

@@ -30,6 +30,13 @@
   --gold-ink: #7A5A1C;
   --blue-ink: #37637F;
   --pink-ink: #974462;
+  /* People slots 5-8 (after coral, sage, blue, gold): dot behind white initials >= 4:1, ink >= 4.5:1 on card and paper. */
+  --violet: #7258A8;
+  --violet-ink: #634A96;
+  --olive: #6F7A2A;
+  --olive-ink: #5A6420;
+  --teal: #2E8A8A;
+  --teal-ink: #236F70;
   --sage: #5E8A6E;
   --sage-ink: #3F6E52;
   --dash: #C9C2AC;
@@ -231,6 +238,9 @@ h1, h2, h3, p { margin: 0; }
 .avatar.c2 { background: var(--blue); }
 .avatar.c3 { background: var(--gold); }
 .avatar.c4 { background: var(--pink); }
+.avatar.c5 { background: var(--violet); }
+.avatar.c6 { background: var(--olive); }
+.avatar.c7 { background: var(--teal); }
 .tag-you {
   font-size: 11px; font-weight: 700; color: var(--green-mid); background: var(--green-tint);
   border-radius: 999px; padding: 2px 8px; margin-left: 6px; vertical-align: 1px;
@@ -299,6 +309,7 @@ h1, h2, h3, p { margin: 0; }
 .header-line .head-txt p { font-size: 12px; color: var(--ink-soft); }
 .name-field { display: flex; align-items: center; gap: 10px; height: 46px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--field); padding: 0 14px; }
 .name-field input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 16px; outline: none; height: 40px; }
+.name-field:focus-within, .decide:focus-within { outline: 2px solid var(--green); outline-offset: 2px; }
 .where-panel { padding: 18px; gap: 14px; }
 .where-panel .intro { display: flex; flex-direction: column; gap: 4px; }
 .where-panel .intro p { font-size: 13px; color: var(--ink-soft); }

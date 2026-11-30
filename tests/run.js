@@ -380,8 +380,21 @@ test('parseMoney: dollars and cents without floating point', () => {
   assert.strictEqual(Split.parseMoney('10.'), 1000);
 });
 test('parseMoney: rejects negatives, exponents, extra decimals and junk', () => {
-  for (const bad of ['1e3', '-5', '-0.50', '12.345', '1.2.3', 'abc', '', '.5', '5$x', 'Infinity', null, undefined])
+  for (const bad of ['1e3', '-5', '-0.50', '12.345', '1.2.3', 'abc', '', '.', '$.', '.123', '5$x', 'Infinity', null, undefined])
     assert.strictEqual(Split.parseMoney(bad), null, String(bad));
+});
+test('parseMoney: a leading decimal point is cents', () => {
+  assert.strictEqual(Split.parseMoney('.50'), 50);
+  assert.strictEqual(Split.parseMoney('.5'), 50);
+  assert.strictEqual(Split.parseMoney('$.07'), 7);
+});
+test('parseTipPct: 0-100, blank and junk are null', () => {
+  assert.strictEqual(Split.parseTipPct('18'), 18);
+  assert.strictEqual(Split.parseTipPct('18.5%'), 18.5);
+  assert.strictEqual(Split.parseTipPct(' 0 '), 0);
+  assert.strictEqual(Split.parseTipPct('100'), 100);
+  for (const bad of ['', ' ', null, 'abc', '-5', '101', '1e2', '20x', '.', '1.2.3'])
+    assert.strictEqual(Split.parseTipPct(bad), null, bad);
 });
 
 // --- station search ------------------------------------------------------------

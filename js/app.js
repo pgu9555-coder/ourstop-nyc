@@ -17,11 +17,11 @@
   var $app = document.getElementById('app');
 
   var subway = null, stationIdx = {};
-  // Avatar slots cycle through the four accents; the same index drives the
-  // avatar, the name colour on Results, and the map pin.
-  var SLOT = ['c0', 'c1', 'c2', 'c3'];
-  var SLOT_HEX = ['#E89A7E', '#5E8A6E', '#3E6E8E', '#B8842A'];
-  var SLOT_INK = ['#C05B3C', '#3F6E52', '#3E6E8E', '#8F6418'];
+  // Avatar slots cycle through eight accents (CSS --coral-dot, --sage, --blue, --gold, --pink, --violet,
+  // --olive, --teal); the same index drives the avatar, the name colour on Results, and the map pin.
+  var SLOT = ['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'];
+  var SLOT_HEX = ['#E89A7E', '#5E8A6E', '#3E6E8E', '#B8842A', '#A8506E', '#7258A8', '#6F7A2A', '#2E8A8A'];
+  var SLOT_INK = ['#C05B3C', '#3F6E52', '#3E6E8E', '#8F6418', '#974462', '#634A96', '#5A6420', '#236F70'];
 
   // Screen state. Room data (S.data) is reloaded from the store; everything else is UI memory.
   var S = {
@@ -67,9 +67,19 @@
   function mins(sec) { return Math.max(1, Math.round(sec / 60)); }
   var toastTimer;
   function toast(msg) {
-    var t = $('#toast'); t.textContent = msg; t.classList.add('show');
+    var t = document.getElementById('toast');
+    if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); t.setAttribute('aria-live', 'polite'); }
+    // An open modal dialog sits above the page (and makes it inert), so show the toast inside it.
+    var host = document.querySelector('dialog[open]') || document.body;
+    if (t.parentNode !== host) host.appendChild(t);
+    t.textContent = msg; t.classList.add('show');
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
   }
+  // Back to the page when a dialog closes, so a dialog redrawing its content never takes the toast with it.
+  document.addEventListener('close', function (e) {
+    var t = document.getElementById('toast');
+    if (t && e.target.tagName === 'DIALOG' && e.target.contains(t)) document.body.appendChild(t);
+  }, true);
   // Polite screen-reader message via the visually hidden #sr-status region.
   var announceTimer;
   function announce(msg) {
@@ -168,6 +178,7 @@
       var sub = (m[2] || '').toLowerCase();
       return { name: { '': 'where', spots: 'spots', food: 'food', room: 'share', ledger: 'ledger' }[sub], code: m[1].toUpperCase() };
     }
+    if (/^\/r(\/|$)/i.test(h)) return { name: 'home', badRoom: true };   // #/r/NOPE, #/r/ABC
     if (h === '/meet') return { name: 'meet' };
     if (h === '/ledger') return { name: 'ledger_new' };
     if (h === '/spin') return { name: 'spin' };
@@ -182,7 +193,11 @@
     var r = parseRoute(location.hash);
     S.route = r.name;
     if (!r.code) leaveRoom();
-    if (r.name === 'home') return renderHome();
+    if (r.name === 'home') {
+      renderHome();
+      if (r.badRoom) toast('That link doesn\'t look like a room code');
+      return;
+    }
     if (r.name === 'trips') return renderTrips();
     if (r.name === 'meet') return renderMeet();
     if (r.name === 'ledger_new') return renderLedgerNew();
@@ -258,7 +273,7 @@
           '<label class="grow"><span class="sr">Your name</span>' +
             '<input class="input" name="me" maxlength="40" placeholder="Your name" autocomplete="given-name" value="' + esc(savedName()) + '"></label>' +
           '<div class="input-row grow"><label class="grow" style="display:block"><span class="sr">Room code</span>' +
-            '<input class="input code num" name="code" maxlength="6" placeholder="Room code" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>' +
+            '<input class="input code num" name="code" maxlength="9" placeholder="Room code" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>' +
           '<button class="btn btn-outline" type="submit">Join</button></div>' +
         '</div>' +
       '</form>' +
@@ -279,9 +294,11 @@
       '<span class="go">' + icon('arrow', 'sm') + '</span></a>';
   }
 
+  // Typed or pasted codes: drop spaces and dashes ("VRY CPE", "vry-cpe" -> VRYCPE).
+  function cleanCode(text) { return String(text || '').replace(/[\s\-\u2013\u2014]+/g, '').toUpperCase(); }
   function handleJoinHome(form) {
     var name = form.me.value.trim();
-    var code = form.code.value.trim().toUpperCase();
+    var code = cleanCode(form.code.value);
     if (!/^[A-Z0-9]{6}$/.test(code)) { toast('Codes are 6 letters and numbers.'); return; }
     if (!name) { toast('Add your name so the group knows who you are.'); return; }
     lsSet('pintu_name', name);
@@ -478,7 +495,7 @@
         '</form>' +
         '<form class="input-row" id="joinRoomForm">' +
           '<label class="grow" style="display:block"><span class="sr">Room code</span>' +
-            '<input class="input code num" name="code" maxlength="6" placeholder="6-character code" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>' +
+            '<input class="input code num" name="code" maxlength="9" placeholder="6-character code" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>' +
           '<button class="btn btn-outline" type="submit">Join room</button>' +
         '</form>' +
       '</section>' +
@@ -508,7 +525,7 @@
 
   async function routeRoom(r) {
     var code = r.code;
-    if (S.code !== code) { leaveRoom(); S.code = code; }
+    if (S.code !== code) { leaveRoom(); S.code = code; S.ledgerTab = null; }
     S.route = r.name;
     if (!S.data) {
       show('<main class="screen"><div class="boot">Opening ' + esc(code) + '…</div></main>');
@@ -519,7 +536,7 @@
     }
     S.me = meFor(code);
     if (r.name === 'where' && isLedgerRoom()) { location.replace('#/r/' + code + '/ledger'); return; }
-    rememberTrip(code, S.data.room.name, S.data.room.bill && S.data.room.bill.kind === 'ledger' ? 'ledger' : 'meetup');
+    rememberTrip(code, S.data.room.name, isLedgerRoom() ? 'ledger' : 'meetup');
     render();
     refresh();
   }
@@ -676,7 +693,11 @@
       '<button class="btn btn-primary" type="submit">Join</button></div></form>';
   }
 
+  // Both are New York wall-clock {date, time}; compared as if UTC, so the zone cancels out.
+  function wallMinutes(w) { return Date.parse(w.date + 'T' + w.time + ':00Z') / 60000; }
   function setWhen(value) {
+    // A picked time more than 15 minutes ago means "now" (the routes and hours would be for the past).
+    if (value && wallMinutes(nyNow()) - wallMinutes(value) > 15) { toast('That time has passed — using now'); value = null; }
     S.data.room.meet_time = value;  // optimistic
     render();
     store.updateRoom(S.code, { meet_time: value }).catch(fail);
@@ -890,9 +911,9 @@
             (extra >= 2 ? '<div class="plus num">+' + extra + ' min</div>' : '') + '</div></div>' +
         '<div class="trip-rows">' + people.map(function (p, i) {
           var pi = personIndex(p.id), bar = Math.round(100 * o.times[i] / longest);
-          return '<div class="trip-row"><span class="who" style="color:' + SLOT_INK[pi % 4] + '">' + esc(p.name) + '</span>' +
+          return '<div class="trip-row"><span class="who" style="color:' + SLOT_INK[pi % SLOT_INK.length] + '">' + esc(p.name) + '</span>' +
             '<span class="mins num">' + mins(o.times[i]) + ' min</span>' +
-            '<span class="via">' + legsHTML(o.paths[i]) + '<span class="bar"><i style="width:' + bar + '%;background:' + SLOT_HEX[pi % 4] + '"></i></span></span></div>';
+            '<span class="via">' + legsHTML(o.paths[i]) + '<span class="bar"><i style="width:' + bar + '%;background:' + SLOT_HEX[pi % SLOT_HEX.length] + '"></i></span></span></div>';
         }).join('') + '</div>' +
         (chosen
           ? '<div class="option-actions"><span class="meeting-here">' + icon('check', 'sm') + 'Meeting here</span>' +
@@ -919,7 +940,7 @@
       if (o.station) { var st = subway.stations[stationIdx[o.station]]; lat = st.lat; lon = st.lon; }
       var pi = personIndex(p.id);
       L.marker([lat, lon], { icon: L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13],
-        html: '<div class="map-pin" style="background:' + SLOT_HEX[pi % 4] + '">' + initial(p.name) + '</div>' }), title: p.name }).addTo(map);
+        html: '<div class="map-pin" style="background:' + SLOT_HEX[pi % SLOT_HEX.length] + '">' + initial(p.name) + '</div>' }), title: p.name }).addTo(map);
       pts.push([lat, lon]);
     });
     options.forEach(function (o, k) {
@@ -1024,6 +1045,7 @@
       (seeHref ? '<a href="' + seeHref + '">See</a>' : '<a href="' + ledgerHref() + '">Split the bill</a>') + '</section>';
   }
   function isClosedAt(v, t) { return window.PintuHours.isOpenAt(v.hours, t.dow, t.min) === false; }
+  function isOpenKnown(v, t) { return window.PintuHours.isOpenAt(v.hours, t.dow, t.min) === true; }
   // Opening status for the card: {text, cls: 'open' | 'closed'}, or null when the hours are unknown.
   function hoursStatus(v, t) {
     var H = window.PintuHours, i = H.info(v.hours, t.dow, t.min);
@@ -1254,7 +1276,7 @@
     var filters = foodFiltersHTML(list, filter);
 
     var body = '';
-    var seen = 0, card = '', queue = null;
+    var seen = 0, card = '', queue = null, deckTotal = 0, deckSeen = 0;
     if (S.venueError) {
       body = '<div class="error">' + esc(S.venueError) + '</div><button class="btn btn-outline btn-block" type="button" data-act="retry">Try again</button>';
     } else if (!list) {
@@ -1270,6 +1292,11 @@
       queue = queue.filter(friendLiked).concat(queue.filter(function (v) { return !friendLiked(v); }));
       // Places that are closed at the planned time go to the back; the rest keep their order.
       queue = queue.filter(function (v) { return !isClosedAt(v, t); }).concat(queue.filter(function (v) { return isClosedAt(v, t); }));
+      // With "Open then" on, places known to be open come before ones whose hours we don't know.
+      if (S.foodOpen) queue = queue.filter(function (v) { return isOpenKnown(v, t); }).concat(queue.filter(function (v) { return !isOpenKnown(v, t); }));
+      // The counter covers the places this filter shows, not the whole list.
+      deckTotal = list.filter(function (v) { return matchesFood(v, filter, t); }).length;
+      deckSeen = deckTotal - queue.length;
       var picked = S.pickId && queue.find(function (v) { return v.id === S.pickId; });
       if (picked) queue = [picked].concat(queue.filter(function (v) { return v.id !== picked.id; }));
       if (queue.length) {
@@ -1347,7 +1374,7 @@
       if (on && on.offsetLeft + on.offsetWidth > row.clientWidth) row.scrollLeft = on.offsetLeft - 16;
     });
     var count = $('#foodCount');
-    if (count && list && S.me) count.textContent = (seen + 1 > list.length ? list.length : seen + 1) + ' / ' + list.length;
+    if (count && list && S.me) count.textContent = Math.min(deckSeen + 1, deckTotal) + ' / ' + deckTotal;
     if (keepFocus) {
       var c = $app.querySelector(keepFocus) || $app.querySelector('.venue-card') || $app.querySelector('.content .panel button, .content .panel a');
       if (!c) { c = $app.querySelector('.content .empty'); if (c) c.tabIndex = -1; }
@@ -1418,7 +1445,16 @@
   }
 
   // ------------------------------------------------------------ trip ledger
-  // Stored in room.bill as {kind:'ledger', expenses:[...], paid:{'fromId>toId': true}}.
+  // Stored in room.bill as {kind:'ledger', origin, expenses:[...], paid:{'fromId>toId': true}}.
+  // origin is set once: 'ledger' when the room was created from the Trip ledger tool, 'meetup' when a
+  // meetup room first records an expense ("Split the bill"). Saving never changes it, so a meetup
+  // room stays a meetup. Rooms from before origin existed: a ledger with no meeting point is ledger-only.
+  function billOrigin(room) {
+    var b = room && room.bill;
+    if (!b || b.kind !== 'ledger') return null;
+    if (b.origin === 'ledger' || b.origin === 'meetup') return b.origin;
+    return room.meet ? 'meetup' : 'ledger';
+  }
   function ledgerOf(room) {
     var b = room && room.bill;
     if (b && b.kind === 'ledger') return { expenses: b.expenses || [], paid: b.paid || {} };
@@ -1429,7 +1465,8 @@
     return { L: L, r: Split.settle(L.expenses, peopleList().map(function (p) { return p.id; })) };
   }
   function saveLedger(next) {
-    S.data.room.bill = Object.assign({ kind: 'ledger' }, next);   // optimistic
+    var origin = billOrigin(S.data.room) || 'meetup';   // first expense in a meetup room
+    S.data.room.bill = Object.assign({}, next, { kind: 'ledger', origin: origin });   // optimistic
     render();
     store.updateRoom(S.code, { bill: S.data.room.bill }).catch(fail);
   }
@@ -1462,7 +1499,7 @@
       var code = await store.createRoom(trip);
       var row = await store.addPerson(code, { name: me });
       setMe(code, row.id);
-      await store.updateRoom(code, { bill: { kind: 'ledger', expenses: [], paid: {} } });
+      await store.updateRoom(code, { bill: { kind: 'ledger', origin: 'ledger', expenses: [], paid: {} } });
       location.hash = '#/r/' + code + '/ledger';
     } catch (err) { fail(err); btn.disabled = false; }
   }
@@ -1521,7 +1558,8 @@
       '<button class="btn btn-primary btn-block" type="button" data-act="copy-summary">Copy summary for the group chat</button>';
     }
 
-    show('<main class="screen">' + topbar('Trip ledger', '#/', share) +
+    var back = isLedgerRoom() ? '#/' : '#/r/' + esc(S.code) + (room.meet ? '/spots' : '');
+    show('<main class="screen">' + topbar('Trip ledger', back, share) +
       '<div class="content">' +
       '<section class="panel ledger-head" style="padding:16px">' +
         '<span class="tile pink lg">' + icon('receipt') + '</span>' +
@@ -1615,10 +1653,11 @@
       toast(!among.length ? 'Pick who shares this expense.' : !title ? 'Add a title and an amount.' : 'Enter an amount like 12.50.');
       return;
     }
-    var tipPct = parseFloat(f.tipPct.value);
+    var tipPct = f.taxTip.checked ? Split.parseTipPct(f.tipPct.value) : 20;
+    if (tipPct == null) { toast('Tip must be 0–100%'); f.tipPct.focus(); return; }
     var e = {
       id: dlg.dataset.editing || uuid(), title: title.slice(0, 60), cents: cents, payerId: f.payer.value, among: among,
-      taxTip: f.taxTip.checked, tipPct: f.taxTip.checked && isFinite(tipPct) ? Math.max(0, Math.min(100, tipPct)) : 20,
+      taxTip: f.taxTip.checked, tipPct: tipPct,
     };
     var L = ledgerOf(S.data.room), list = L.expenses.slice();
     var i = list.findIndex(function (x) { return x.id === e.id; });
@@ -1672,7 +1711,7 @@
 
 
   // ------------------------------------------------------------ invite
-  function isLedgerRoom() { var b = S.data && S.data.room.bill; return !!(b && b.kind === 'ledger'); }
+  function isLedgerRoom() { return !!S.data && billOrigin(S.data.room) === 'ledger'; }
   function inviteUrl() { return roomUrl(S.code) + (isLedgerRoom() ? '/ledger' : ''); }
   function inviteText() {
     return isLedgerRoom()
@@ -1727,6 +1766,8 @@
   }
   function saveSpinPeople() { lsSet(SPIN_KEY, JSON.stringify(S.spin.people)); }
 
+  // Wheel slices are narrow: cut names past 12 characters with an ellipsis (full name in a tooltip).
+  function wheelLabel(name) { var a = Array.from(String(name)); return a.length > 12 ? a.slice(0, 11).join('').trim() + '…' : String(name); }
   function wheelSVG(names) {
     var n = names.length, R = 142, C = 150, html = '';
     if (n === 1) {
@@ -1741,9 +1782,11 @@
       }
       for (var j = 0; j < n; j++) {
         var mid = (j + 0.5) * A * Math.PI / 180, rr = R * 0.66;
-        var size = n > 5 ? 13 : n > 3 ? 15 : 17;
+        var size = n > 5 ? 13 : n > 3 ? 15 : 17, label = wheelLabel(names[j]);
+        if (label.length > 9) size -= 2;   // long names: a step smaller, and cut at 12 characters
         html += '<text x="' + (C + rr * Math.sin(mid)).toFixed(1) + '" y="' + (C - rr * Math.cos(mid) + 6).toFixed(1) +
-          '" text-anchor="middle" font-size="' + size + '" font-weight="700" fill="' + WHEEL_INKS[j % WHEEL_INKS.length] + '">' + esc(names[j]) + '</text>';
+          '" text-anchor="middle" font-size="' + size + '" font-weight="700" fill="' + WHEEL_INKS[j % WHEEL_INKS.length] + '">' +
+          (label !== names[j] ? '<title>' + esc(names[j]) + '</title>' : '') + esc(label) + '</text>';
       }
     }
     html += '<circle cx="150" cy="150" r="' + (R + 4) + '" fill="none" stroke="#DED8C6" stroke-width="2"/>';
@@ -1753,18 +1796,18 @@
   function renderSpin() {
     var st = spinState(), names = st.people;
     var winnerHTML = st.winner && !st.busy
-      ? '<div class="winner" role="status"><span class="avatar sm ' + SLOT[Math.max(0, names.indexOf(st.winner)) % 4] + '">' + initial(st.winner) + '</span>' +
+      ? '<div class="winner" role="status"><span class="avatar sm ' + SLOT[Math.max(0, names.indexOf(st.winner)) % SLOT.length] + '">' + initial(st.winner) + '</span>' +
         '<span class="txt">' + decisionSentence(st.winner, st.decision) + '</span>' +
         '<a href="#/ledger">Log it</a></div>'
       : '';
     var chips = names.map(function (n, i) {
-      return '<span class="person-chip">' + esc(n) + '<button type="button" data-act="spin-remove" data-i="' + i + '" aria-label="Remove ' + esc(n) + '">×</button></span>';
+      return '<span class="person-chip">' + esc(n) + '<button type="button" data-act="spin-remove" data-i="' + i + '" aria-label="Remove ' + esc(n) + '"' + (st.busy ? ' disabled' : '') + '>×</button></span>';
     }).join('');
     chips += st.adding
       ? '<form class="add-chip-form" id="spinAddForm"><label style="display:block"><span class="sr">Name</span>' +
         '<input class="input" name="name" maxlength="30" placeholder="Name" autocomplete="off" required></label>' +
-        '<button class="btn btn-sm btn-primary" type="submit">Add</button></form>'
-      : '<button class="add-chip" type="button" data-act="spin-add">+ Add</button>';
+        '<button class="btn btn-sm btn-primary" type="submit"' + (st.busy ? ' disabled' : '') + '>Add</button></form>'
+      : '<button class="add-chip" type="button" data-act="spin-add"' + (st.busy ? ' disabled' : '') + '>+ Add</button>';
     show('<main class="screen">' + topbar('Who pays · Spinner', '#/') +
       '<div class="content">' +
       '<label class="decide"><b>Decide:</b><span class="sr">What are we deciding</span>' +
@@ -1796,16 +1839,19 @@
     // Turn the wheel so the winner's slice centre lands under the pointer (top), after several full turns.
     var extra = ((360 - centre - current) % 360 + 360) % 360;
     st.angle = st.angle + 360 * 5 + extra;
+    var winner = st.people[w];   // by name: the list can't change mid-spin, but don't rely on the index
     st.busy = true; st.winner = null;
     var wheel = document.getElementById('wheel'), btn = $app.querySelector('.spin-btn');
     if (btn) btn.disabled = true;
+    // People can't be added or removed while the wheel turns.
+    $app.querySelectorAll('[data-act="spin-remove"], [data-act="spin-add"], #spinAddForm button').forEach(function (b) { b.disabled = true; });
     if (!wheel) return;
     var still = reducedMotion();
     if (!still) wheel.classList.add('spinning');
     wheel.style.transform = 'rotate(' + st.angle + 'deg)';
     setTimeout(function () {
       if (!S.spin) return;
-      S.spin.busy = false; S.spin.winner = st.people[w];
+      S.spin.busy = false; S.spin.winner = S.spin.people.indexOf(winner) >= 0 ? winner : null;
       if (S.route === 'spin') renderSpin();
     }, still ? 0 : 3050);
   }
@@ -1842,7 +1888,11 @@
   }
 
   function downloadBackup() {
-    var body = JSON.stringify({ app: 'pintu-nyc', version: 1, saved: new Date().toISOString(), trips: loadTrips() }, null, 2);
+    // Trips plus who you are in each room (pintu_me_<code>) and your name, so a restore keeps you "you".
+    var trips = loadTrips(), me = {};
+    trips.forEach(function (t) { var id = getMe(t.code); if (id) me[t.code] = id; });
+    var body = JSON.stringify({ app: 'pintu-nyc', version: 2, saved: new Date().toISOString(), trips: trips,
+      me: me, name: savedName() || undefined }, null, 2);
     var url = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
     var a = document.createElement('a');
     a.href = url; a.download = 'pintu-trips-' + nyNow().date + '.json';
@@ -1872,7 +1922,16 @@
         var list = Object.keys(byCode).map(function (k) { return byCode[k]; })
           .sort(function (a, b) { return b.lastOpened - a.lastOpened; }).slice(0, 200);
         saveTrips(list);
-        toast(added ? 'Restored ' + added + ' trip' + (added === 1 ? '' : 's') : 'Nothing new in that backup');
+        // Identities: only fill in rooms where this browser doesn't already know who you are.
+        var ids = (data && !Array.isArray(data) && data.me && typeof data.me === 'object') ? data.me : {}, idsAdded = 0;
+        Object.keys(ids).forEach(function (code) {
+          var id = ids[code];
+          if (!/^[A-Z0-9]{6}$/.test(code) || typeof id !== 'string' || !id || id.length > 64 || getMe(code)) return;
+          lsSet('pintu_me_' + code, id); idsAdded++;
+        });
+        if (data && typeof data.name === 'string' && data.name.trim() && !savedName()) lsSet('pintu_name', data.name.trim().slice(0, 40));
+        toast(added ? 'Restored ' + added + ' trip' + (added === 1 ? '' : 's')
+          : idsAdded ? 'Restored who you are in ' + idsAdded + ' trip' + (idsAdded === 1 ? '' : 's') : 'Nothing new in that backup');
         if (dlg) dlg.close();
         if (S.route === 'trips') renderTrips();
       } catch (err) { toast('That file isn\'t a Pintu backup.'); }
@@ -1973,8 +2032,9 @@
     'copy-summary': function () { copySummary(); },
     'backup': function () { openBackup(); },
     'spin': function () { spin(); },
-    'spin-add': function () { S.spin.adding = true; renderSpin(); },
+    'spin-add': function () { if (S.spin.busy) return; S.spin.adding = true; renderSpin(); },
     'spin-remove': function (t) {
+      if (S.spin.busy) return;
       S.spin.people.splice(+t.dataset.i, 1); saveSpinPeople(); renderSpin();
     },
   };
@@ -2012,7 +2072,7 @@
     if (f.id === 'joinForm') return handleJoinHome(f);
     if (f.id === 'createForm') return createRoomFromForm(f);
     if (f.id === 'joinRoomForm') {
-      var code = f.code.value.trim().toUpperCase();
+      var code = cleanCode(f.code.value);
       if (!/^[A-Z0-9]{6}$/.test(code)) { toast('Codes are 6 letters and numbers.'); return; }
       var typed = $('#createForm input[name="me"]');
       if (typed && typed.value.trim()) lsSet('pintu_name', typed.value.trim());
@@ -2031,7 +2091,7 @@
     if (f.id === 'ledgerNewForm') return createLedgerFromForm(f);
     if (f.id === 'spinAddForm') {
       var sn = f.name.value.trim();
-      if (!sn) return;
+      if (!sn || S.spin.busy) return;
       S.spin.people.push(sn.slice(0, 30)); S.spin.adding = false; saveSpinPeople(); renderSpin();
       return;
     }
