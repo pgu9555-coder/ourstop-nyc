@@ -79,7 +79,7 @@ app falls back to ranking by time alone.
 | `data/chains.json` | Chain names, moved to the back of the deck |
 | `data/meta.json` | Build date and counts shown in the footer |
 | `scripts/` | Data builders (Python, standard library only) and `build-dist.cjs` |
-| `supabase/schema.sql` | Tables, access policies and realtime setup |
+| `supabase/schema.sql` | Tables (then run `migration_002a_rpcs.sql` and `migration_002b_lockdown.sql`; see `supabase/LOCKDOWN_STEPS.md`) |
 | `tests/run.js` | Tests for travel times, ranking, bill split, hours and data shape |
 | `vendor/` | Leaflet 1.9.4 and supabase-js 2.45.4, served locally (no CDN) |
 
@@ -164,13 +164,19 @@ node tests/run.js
 
 1. Create a Supabase project.
 2. SQL Editor: run `supabase/schema.sql` (tables `meet_rooms`, `meet_people`,
-   `meet_votes`, policies and realtime).
+   `meet_votes`), then `supabase/migration_002a_rpcs.sql` (room-code RPCs and
+   the realtime "changed" signal), then `supabase/migration_002b_lockdown.sql`
+   (removes direct table access). On a fresh project you can run all three
+   back to back; on a live one follow the zero-downtime order in
+   `supabase/LOCKDOWN_STEPS.md`.
 3. Put the Project URL and anon public key in `js/config.js`.
 
-**Known limitation:** the current policies in `schema.sql` allow the anon key to
-read every room, not just the one whose code you have. A lockdown migration
-that limits reads to a known room code is **pending**; until it is applied,
-treat rooms as shareable, not private. The Privacy page says this too.
+Rooms work like a shared link: anyone with the 6-character code can read and
+edit that room, without signing in. Once 002b has run, the tables are not
+readable with the public key; the app goes through database functions that
+need the room code, and live sync is an empty "changed" broadcast on
+`room:<code>`. Creating rooms is capped at about 120 per minute across the
+whole site (a coarse abuse brake, not per-user rate limiting).
 
 ## Optional: Google Maps photos
 
