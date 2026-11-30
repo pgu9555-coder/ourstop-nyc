@@ -745,3 +745,107 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
 
 /* Plan card: my row when I have no starting point yet */
 .plan-row .nostart-add { margin-left: auto; flex: none; font-weight: 600; color: var(--coral-ink); text-decoration: underline; text-underline-offset: 2px; }
+/* ------------------------------------------------------------ home: wide-screen landing (>=1024px)
+   Phone layout is untouched: the wrappers vanish and the extras stay hidden below 1024px. */
+.home-top, .home-tools, .hero-actions { display: contents; }
+.home-facts, .home-mock { display: none; }
+
+@media (min-width: 1024px) {
+  #app:has(> .screen > .content.home) { max-width: 1180px; }
+  .content.home { padding: 80px 40px 20px; gap: 18px; }
+  .home-top {
+    display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 56px; align-items: center;
+    margin-bottom: 20px;
+  }
+  .home .hero { background: none; border: 0; padding: 0; gap: 16px; margin: 0; max-width: 560px; }
+  .home .wordmark { font-size: 22px; }
+  .home .hero-title { font-size: 46px; line-height: 1.06; letter-spacing: -0.025em; }
+  .home .hero-sub { font-size: 17px; line-height: 1.55; max-width: 34em; }
+  .hero-actions { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin-top: 6px; }
+  .home .hero-cta { width: auto; margin-top: 0; padding: 0 26px; gap: 8px; }
+  .home .demo-link { justify-content: flex-start; }
+
+  .home-facts {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+    list-style: none; margin: 10px 0 0; padding: 0;
+  }
+  .home-facts li {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg);
+    padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  }
+  .home-facts li:nth-child(1) { border-top: 3px solid var(--coral); }
+  .home-facts li:nth-child(2) { border-top: 3px solid var(--blue); }
+  .home-facts li:nth-child(3) { border-top: 3px solid var(--gold); }
+  .home-facts .big { font-size: 22px; font-weight: 700; color: var(--green); line-height: 1.15; letter-spacing: -0.01em; }
+  .home-facts .small { font-size: 12.5px; color: var(--ink-soft); line-height: 1.35; }
+  .home .hero-steps { margin-top: 4px; padding-top: 16px; border-top-color: var(--line); }
+  .home .hero-steps li { font-size: 13px; }
+
+  /* Static miniature of the Meetup spots screen in a CSS phone frame. */
+  .home-mock { display: flex; justify-content: center; }
+  .mock-phone {
+    position: relative; width: 300px; height: 612px; box-sizing: content-box; flex: none;
+    border: 8px solid var(--ink); border-radius: 46px; overflow: hidden; background: var(--paper);
+    box-shadow: 0 0 0 1px var(--dash), 0 24px 48px rgba(15, 61, 54, 0.16);
+  }
+  .mock-screen {
+    width: 375px; height: 765px; transform: scale(0.8); transform-origin: 0 0;
+    background: var(--paper); pointer-events: none; user-select: none;
+  }
+  .mock-status {
+    height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 28px;
+    background: var(--card); font-size: 14px; font-weight: 700; color: var(--ink);
+  }
+  .mock-notch { width: 96px; height: 26px; border-radius: 999px; background: var(--ink); }
+  .mock-sig { width: 30px; height: 12px; border-radius: 3px; border: 2px solid var(--ink); box-sizing: border-box; }
+  .mock-screen .topbar { height: 52px; }
+  .mock-title { text-align: center; font-size: 16.5px; font-weight: 700; color: var(--green); line-height: 1.2; }
+  .mock-screen .topbar .back { width: 40px; height: 40px; }
+  .mock-screen .room-pill { height: 30px; font-size: 11px; padding: 0 8px; }
+  .mock-screen .content { gap: 10px; padding: 12px 14px; }
+  .mock-screen .option { padding: 14px; gap: 10px; }
+  .mock-screen .option-title .h { font-size: 17px; font-weight: 700; line-height: 1.25; }
+  .mock-screen .places { font-size: 12px; color: var(--ink-soft); }
+  .mock-map {
+    position: relative; height: 150px; border-radius: var(--r-xl); border: 1px solid var(--line); overflow: hidden;
+    background:
+      linear-gradient(118deg, transparent 46%, var(--blue-tint) 46%, var(--blue-tint) 53%, transparent 53%),
+      linear-gradient(90deg, transparent 49.6%, var(--line) 49.6%, var(--line) 50.4%, transparent 50.4%) 0 0 / 56px 56px,
+      linear-gradient(0deg, transparent 49.6%, var(--line) 49.6%, var(--line) 50.4%, transparent 50.4%) 0 0 / 56px 56px,
+      var(--green-wash);
+  }
+  .mock-map i { position: absolute; display: grid; place-items: center; border-radius: 50%; font: 700 12px/1 var(--font); font-style: normal; }
+  .mock-map .pin { width: 18px; height: 18px; border: 2px solid var(--card); box-shadow: 0 1px 4px rgba(27, 42, 46, 0.35); }
+  .mock-map .p0 { background: var(--coral-dot); left: 14%; top: 22%; }
+  .mock-map .p1 { background: var(--sage); left: 74%; top: 18%; }
+  .mock-map .p2 { background: var(--blue); left: 62%; top: 70%; }
+  .mock-map .opt { width: 26px; height: 26px; background: var(--card); color: var(--green); border: 2px solid var(--green); }
+  .mock-map .o1 { left: 44%; top: 40%; background: var(--green); color: var(--card); }
+  .mock-map .o2 { left: 30%; top: 64%; }
+
+  .home .section-label { font-size: 13px; margin: 6px 0 -6px; }
+  .home-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .home .tool-card { padding: 18px 16px; align-items: flex-start; }
+  .home .tool-card .go { align-self: center; }
+  .home .join-card {
+    flex-direction: row; align-items: center; justify-content: space-between; gap: 24px; padding: 14px 16px;
+  }
+  .home .join-fields { flex-direction: row; flex: 0 1 560px; }
+  .home .join-fields > * { flex: 1 1 0; min-width: 0; }
+  .home .home-backup { justify-content: flex-start; }
+  .home .home-foot { padding-top: 12px; }
+
+  /* The Home/Trips tab bar becomes a small top-right nav instead of a phone-width bottom bar. */
+  #app:has(> .screen > .content.home) .screen.has-tabs { padding-bottom: 0; }
+  #app:has(> .screen > .content.home) .tabbar {
+    position: absolute; top: 20px; right: 40px; left: auto; bottom: auto; transform: none;
+    width: auto; max-width: none; height: auto; padding: 0; background: none; border: 0;
+    display: flex; gap: 4px;
+  }
+  #app:has(> .screen > .content.home) .tabbar a {
+    flex-direction: row; gap: 6px; min-height: 40px; padding: 0 12px; border-radius: 999px; font-size: 13.5px;
+  }
+  #app:has(> .screen > .content.home) .tabbar a[aria-current="page"] { background: var(--green-tint); }
+  #app:has(> .screen > .content.home) .tabbar a:hover { color: var(--green); }
+  #app:has(> .screen > .content.home) .tabbar svg { width: 18px; height: 18px; }
+}

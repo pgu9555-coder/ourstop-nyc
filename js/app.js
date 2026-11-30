@@ -303,20 +303,28 @@
   function renderHome() {
     document.title = 'Pintu — the fair place to meet in NYC';
     show('<main class="screen has-tabs"><div class="content home">' +
+      '<div class="home-top">' +
       '<section class="hero" aria-labelledby="heroTitle">' +
         '<p class="wordmark">Pintu</p>' +
         '<h1 id="heroTitle" class="hero-title">The fair place to meet in NYC</h1>' +
         '<p class="hero-sub">Drop where everyone\'s coming from. Pintu finds the subway stop where nobody\'s trip is long, then helps you pick a spot and split the bill.</p>' +
-        '<a class="btn btn-primary hero-cta" href="#/meet">Start a meetup' + icon('arrow', 'sm') + '</a>' +
-        '<a class="demo-link" href="#/demo">Try a demo — no friends needed</a>' +
+        '<div class="hero-actions">' +
+          '<a class="btn btn-primary hero-cta" href="#/meet">Start a meetup' + icon('arrow', 'sm') + '</a>' +
+          '<a class="demo-link" href="#/demo">Try a demo — no friends needed</a>' +
+        '</div>' +
+        homeFactsHTML() +
         '<ol class="hero-steps" aria-label="How it works">' +
           heroStep('blue', 'route', 'Fair stop') + heroStep('coral', 'food', 'Pick a spot') + heroStep('pink', 'dollar', 'Split the bill') +
         '</ol>' +
       '</section>' +
+      homeMockHTML() +
+      '</div>' +
       '<h2 class="section-label">Quick tools</h2>' +
+      '<div class="home-tools">' +
       toolCard('#/meet', 'blue', 'route', 'Fair meetup · Pick a spot', 'The subway stop that\'s fair for everyone, then swipe for a place to eat') +
       toolCard('#/spin', 'coral', 'spin', 'Who pays · Spinner', 'Whose round is it? Spin and let fate decide') +
       toolCard('#/ledger', 'pink', 'dollar', 'Trip ledger', 'Everyone pays as you go — settle up in one tap') +
+      '</div>' +
       '<form class="panel join-card" id="joinForm" aria-labelledby="joinTitle">' +
         '<div class="head"><span class="tile gold">' + icon('ticket') + '</span>' +
           '<div><h2 class="heading-sm" id="joinTitle">Have a room code?</h2>' +
@@ -335,6 +343,64 @@
         '<a href="#/privacy">Privacy</a><a href="#/terms">Terms</a><a href="#/contact">Contact</a>' +
       '</nav>' + footerHTML() + '</div>' +
       '</div>' + tabbar('home') + '</main>');
+  }
+  // Wide screens only (CSS hides both below 1024px): facts row and a static phone
+  // mock of the spots screen. Numbers come from the loaded data, not hard-coded.
+  var homeMeta = null;
+  function homeFactsHTML() {
+    var places = homeMeta && homeMeta.places ? Math.floor(homeMeta.places / 1000).toLocaleString('en-US') + ',000+' : '17,000+';
+    if (!homeMeta) {
+      fetch('data/meta.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (m) {
+        if (!m || !m.places) return;
+        homeMeta = m;
+        var el = document.getElementById('factPlaces');
+        if (el) el.textContent = Math.floor(m.places / 1000).toLocaleString('en-US') + ',000+';
+      }).catch(function () {});
+    }
+    var stations = subway && subway.stations ? subway.stations.length : 496;
+    function fact(big, small, id) {
+      return '<li><span class="big num"' + (id ? ' id="' + id + '"' : '') + '>' + esc(big) + '</span><span class="small">' + esc(small) + '</span></li>';
+    }
+    return '<ul class="home-facts" aria-label="About the data">' +
+      fact(places, 'places from NYC health inspections', 'factPlaces') +
+      fact(String(stations), 'subway stations, real MTA schedules') +
+      fact('No accounts', 'and no tracking') +
+      '</ul>';
+  }
+  function homeMockHTML() {
+    if (!subway) return '';
+    function st(id) { return subway.stations[stationIdx[id]]; }
+    function line(label) { return subway.routes.filter(function (r) { return r.label === label; })[0]; }
+    function legs(labels) {
+      return '<span class="bullets">' + labels.map(function (l) { return bullet(line(l)); })
+        .join('<span class="walk">›</span>') + '</span>';
+    }
+    var people = [['Mia', 0], ['Leo', 1], ['Ana', 2]];
+    function card(rank, id, max, rows, chosen) {
+      var s = st(id);
+      if (!s) return '';
+      return '<div class="option' + (chosen ? ' chosen' : '') + '"><div class="option-head"><span class="option-rank">' + rank + '</span>' +
+        '<div class="option-title"><div class="h">' + esc(s.name) + '</div>' + stationBullets(s) + placesHTML(s) + '</div>' +
+        '<div class="option-max"><div class="big num">' + max + '<span> min</span></div><div class="cap">longest trip</div></div></div>' +
+        '<div class="trip-rows">' + rows.map(function (r, i) {
+          var p = people[i];
+          return '<div class="trip-row"><span class="who" style="color:' + SLOT_INK[p[1]] + '">' + p[0] + '</span>' +
+            '<span class="mins num">' + r[0] + ' min</span><span class="via">' + legs(r[1]) +
+            '<span class="bar"><i style="width:' + Math.round(100 * r[0] / 36) + '%;background:' + SLOT_HEX[p[1]] + '"></i></span></span></div>';
+        }).join('') + '</div></div>';
+    }
+    return '<div class="home-mock" aria-hidden="true"><div class="mock-phone"><div class="mock-screen">' +
+      '<div class="mock-status"><span class="num">7:30</span><span class="mock-notch"></span><span class="mock-sig"></span></div>' +
+      '<div class="topbar"><span class="back">' + icon('back') + '</span><h1>Meetup spots</h1><span class="room-pill num">VRY CPE</span></div>' +
+      '<div class="content tight">' +
+        '<div class="mock-map">' +
+          '<i class="pin p0"></i><i class="pin p1"></i><i class="pin p2"></i>' +
+          '<i class="opt o1">1</i><i class="opt o2">2</i>' +
+        '</div>' +
+        '<p class="leaving-line">Leaving <b>Fri 7:30 PM</b> · ranked by the longest trip.</p>' +
+        card(1, 'R20', 32, [[32, ['L']], [24, ['Q']], [18, ['6', '4']]], true) +
+        card(2, 'A32', 36, [[36, ['L', 'A']], [21, ['F']], [27, ['6', 'E']]], false) +
+      '</div></div></div></div>';
   }
   function heroStep(tone, ico, label) {
     return '<li><span class="tile ' + tone + ' sm">' + icon(ico) + '</span><span>' + esc(label) + '</span></li>';
