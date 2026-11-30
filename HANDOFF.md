@@ -15,7 +15,7 @@
 | 仓库 / 分支 | 作用 |
 |---|---|
 | **github.com/pgu9555-coder/pintu-nyc** `main` | **线上网站的真实代码**，push 到 main 就自动部署到 Vercel。 |
-| `supabase-lockdown-v2` | 数据库权限锁定（零停机两步迁移），**未合并**，等用户跑 SQL 时一起上线。见 §4B。旧分支 `supabase-lockdown` 作废。 |
+| `supabase-lockdown-v3` | 数据库权限锁定（零停机两步迁移），**未合并**，等用户跑 SQL 时一起上线。见 §4B。旧分支 `supabase-lockdown` 作废。 |
 | github.com/pgu9555-coder/pintu-app | 早期副本，**已严重落后**，不要再用。 |
 
 纯静态 HTML/CSS/原生 JS，无框架。Vercel：`npm run vercel-build` → `scripts/build-dist.cjs` 把站点复制到 `dist/`（**原地覆盖，不要改回先 rmSync** —— 一删 `dist/` Vercel 给 `api/` 打包时会读到一半报 ENOENT，这就是之前「加 api/ 就构建失败」的根因）。`vercel.json`：严格 CSP（无 `unsafe-inline`，Supabase 域名写死；改外部域名要同步改）+ `functions.excludeFiles` 让 `api/` 不打包 data。
@@ -28,7 +28,7 @@
 - `design/v1/*.html` 用户批准的设计稿（390px），界面要照它做
 - `tests/run.js`：`node tests/run.js` 必须全过（含 LocalStore、备份解析、plan、trips 状态等）
 - 数据：`data/subway.json`（MTA）、`data/places/<站ID>.json`、`data/fun/<站ID>.json`、`data/chains.json`（≥8 家地址的连锁名）、`data/meta.json`（数据日期，页脚显示）
-- `supabase/`：`schema.sql`（现状）+ 锁定迁移在 `supabase-lockdown-v2` 分支
+- `supabase/`：`schema.sql`（现状）+ 锁定迁移在 `supabase-lockdown-v3` 分支
 
 ## 3. 已完成并上线的（截至 2026-12-01）
 
@@ -56,7 +56,7 @@
 
 ### A. 数据库权限锁定（公开发布前必须做）
 - 现状仍是 `using (true)`：拿到 anon key 能读、改、**删光**所有房间。Privacy 页如实写着。
-- 方案在分支 **`supabase-lockdown-v2`**：`supabase/migration_002a_rpcs.sql`（只加 RPC + 广播触发器，旧前端照常工作）→ 合并部署该分支 → 两台手机验证 → `migration_002b_lockdown.sql`（收回表权限）。步骤和 curl 验证在 `supabase/LOCKDOWN_STEPS.md`。已在本地 Postgres 跑通，**没在真实 Supabase 跑过**。
+- 方案在分支 **`supabase-lockdown-v3`**：`supabase/migration_002a_rpcs.sql`（只加 RPC + 广播触发器，旧前端照常工作）→ 合并部署该分支 → 两台手机验证 → `migration_002b_lockdown.sql`（收回表权限）。步骤和 curl 验证在 `supabase/LOCKDOWN_STEPS.md`。已在本地 Postgres 跑通，**没在真实 Supabase 跑过**。
 - 注意：main 后来加了 `CloudStore.unvote` 和 `meet.plan`/`bill.hostId`，分支已同步（如果还没，先把 `unvote` RPC 补进 002a 再合并）。
 - 需要用户开着 Supabase SQL 编辑器，和你同步做，约 10 分钟。
 
