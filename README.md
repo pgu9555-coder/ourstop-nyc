@@ -23,7 +23,7 @@ Plain HTML/CSS/JS — no build step. Open it from any static web server.
 | `scripts/build_venues.py` | Rebuilds `data/venues.json` from NYC Open Data |
 | `tests/run.js` | Travel-time, ranking and bill-split tests: `node nyc/tests/run.js` |
 | `scripts/build_subway.py` | Rebuilds `data/subway.json` from the MTA GTFS feed |
-| `supabase/schema.sql` | Tables, access policies and realtime setup |
+| `supabase/schema.sql` | Tables (run `migration_002_lockdown.sql` after it for access rules, RPCs and realtime) |
 | `vendor/` | Leaflet 1.9.4 and supabase-js 2.45.4 (so nothing loads from a CDN) |
 | `img/`, `manifest.webmanifest` | App icon, favicon, iPhone home-screen icon and the 1200×630 link-preview image (`img/share.png`) |
 
@@ -74,12 +74,15 @@ what the code does (they are checked against it, not against the mockups). Set
 
 1. Create a free project at supabase.com.
 2. SQL Editor → New query → paste `supabase/schema.sql` → Run.
-3. Project Settings → API → copy the **Project URL** and the **anon public** key
+3. New query → paste `supabase/migration_002_lockdown.sql` → Run (required;
+   see `supabase/LOCKDOWN_STEPS.md` for checks and rollback).
+4. Project Settings → API → copy the **Project URL** and the **anon public** key
    into `js/config.js`.
 
 Rooms work like a shared link: anyone with the 6-character code can read and
-edit that room, without signing in. That's the same trade-off as the Chinese
-version's open `rooms` collection; add Supabase Auth later if you need more.
+edit that room, without signing in. The tables themselves are not readable with
+the public key; the app goes through database functions that need the room
+code, and live sync is an empty "changed" broadcast on `room:<code>`.
 
 ## Deploy
 

@@ -300,7 +300,7 @@
           'Food votes, with each place\'s name, cuisine, hours and website as they were when voted on.',
           'Ledger expenses: title, amount, who paid, who shares it, tax and tip settings, and which payments are marked paid.',
         ]) +
-        '<p>With real-time sharing on, rooms are stored in a Supabase database hosted in the US. Anyone with a room code can read and change that room. The database is not yet set up to limit reads to one room, so anyone with the app\'s public key could read other rooms too. Treat a room as something you share, not a private place.</p>' +
+        '<p>With real-time sharing on, rooms are stored in a Supabase database hosted in the US. Anyone with a room code can read and change that room. Without the code, a room can\'t be read. Treat a room as something you share, not a private place.</p>' +
         '<p>If this copy of Pintu runs in local mode, rooms exist only in this browser. Other phones can\'t see them, and clearing this site\'s data deletes them.</p>') +
       infoCard('What stays on your phone',
         '<p>These are saved in your browser\'s local storage and never leave the phone:</p>' +
