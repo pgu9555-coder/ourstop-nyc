@@ -587,14 +587,6 @@ test('photo API: allowed hosts (built-in + PHOTO_ALLOWED_HOSTS) and per-IP limit
   assert(!T.rateLimited('1.2.3.4', t0 + 10 * 60 * 1000 + 1), 'window resets');
 });
 
-(async () => {
-  for (const [name, fn] of asyncTests) {
-    try { await fn(); console.log('ok   ' + name); }
-    catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + e.message); }
-  }
-  console.log(failed ? `\n${failed} failed` : '\nall passed');
-  process.exit(failed ? 1 : 0);
-})();
 // --- group decision (js/plan.js) ---------------------------------------------
 const Plan = require('../js/plan.js');
 const tallyOf = (votes) => {
@@ -639,6 +631,48 @@ test('planFrom keeps it small; shareText reads like a message', () => {
   assert.strictEqual(Plan.shareText(p, { lead: 'Tonight', time: '8 PM' }, '14 St-Union Sq', 'https://p/#/r/ABC'),
     'Tonight: Seahorse, 201 Park Ave S, 8 PM. Closest stop 14 St-Union Sq. Plan: https://p/#/r/ABC');
 });
+// --- trips status ---------------------------------------------------------------
+const tripRoom = (over) => Object.assign({ room: { code: 'ABC234', name: 'x', meet: null, bill: null }, people: [{ id: 'a' }, { id: 'b' }], votes: [] }, over);
+const ledgerBill = (expenses, paid, origin) => ({ kind: 'ledger', origin: origin || 'ledger', expenses, paid: paid || {} });
+const dinner = { id: 'e1', title: 'Dinner', cents: 3000, payerId: 'a', among: ['a', 'b'], taxTip: false };
+test('tripStatus: ledger with no expenses', () => {
+  const d = tripRoom({ room: { bill: ledgerBill([]) } });
+  assert.strictEqual(Split.tripStatus(Split.tripSummary(d, 'a')).pill, 'No expenses yet');
+});
+test('tripStatus: ledger owe / owed / settled', () => {
+  const d = tripRoom({ room: { bill: ledgerBill([dinner]) } });
+  assert.deepStrictEqual([Split.tripStatus(Split.tripSummary(d, 'b')).pill, Split.tripStatus(Split.tripSummary(d, 'b')).tone], ['You owe $15.00', 'coral']);
+  assert.strictEqual(Split.tripStatus(Split.tripSummary(d, 'a')).pill, 'You\'re owed $15.00');
+  assert.strictEqual(Split.tripStatus(Split.tripSummary(d, 'a')).sub, 'Trip ledger · $30.00');
+  const paid = tripRoom({ room: { bill: ledgerBill([dinner], { 'b>a': true }) } });
+  assert.strictEqual(Split.tripStatus(Split.tripSummary(paid, 'b')).pill, 'Settled 🎉');
+  assert.strictEqual(Split.tripStatus(Split.tripSummary(d, null)).pill, '$30.00 total', 'not in the room: show the total');
+});
+test('tripStatus: meetup stages', () => {
+  const S = (d) => Split.tripStatus(Split.tripSummary(d, 'a')).pill;
+  assert.strictEqual(S(tripRoom()), 'Picking a spot');
+  const meet = { station: 'R01', name: 'Astoria-Ditmars Blvd' };
+  assert.strictEqual(S(tripRoom({ room: { meet } })), 'Meeting at Astoria-Ditmars Blvd');
+  const v = { id: 'v1', name: 'Lucali' };
+  const votes = [{ person_id: 'a', venue_id: 'v1', venue: v, vote: 1 }, { person_id: 'b', venue_id: 'v1', venue: v, vote: 1 }];
+  assert.strictEqual(S(tripRoom({ room: { meet }, votes })), 'Matched: Lucali');
+  assert.strictEqual(S(tripRoom({ room: { meet }, votes: votes.slice(0, 1) })), 'Meeting at Astoria-Ditmars Blvd', 'one like is not a match');
+  assert.strictEqual(S(tripRoom({ room: { meet: Object.assign({ plan: { venue: { id: 'v9', name: 'Di Fara' } } }, meet) }, votes })), 'Matched: Di Fara', 'a locked plan wins');
+  const withBill = tripRoom({ room: { meet, bill: ledgerBill([dinner], {}, 'meetup') }, votes });
+  const st = Split.tripStatus(Split.tripSummary(withBill, 'b'));
+  assert.deepStrictEqual([st.pill, st.sub], ['You owe $15.00', 'Matched: Lucali']);
+  assert.strictEqual(Split.tripStatus(Split.tripSummary(tripRoom({ room: { bill: { hostId: 'a' } } }), 'a')).pill, 'Picking a spot', 'a host-only bill is still a meetup');
+});
+test('tripStatus: entries saved before summaries existed', () => {
+  assert.deepStrictEqual(Split.tripStatus(null, 'ledger'), { pill: '', tone: 'grey', sub: 'Trip ledger' });
+});
 
-console.log(failed ? `\n${failed} failed` : '\nall passed');
-process.exit(failed ? 1 : 0);
+// Sync tests above; async ones (store round-trips) run last, then the verdict.
+(async () => {
+  for (const [name, fn] of asyncTests) {
+    try { await fn(); console.log('ok   ' + name); }
+    catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + e.message); }
+  }
+  console.log(failed ? `\n${failed} failed` : '\nall passed');
+  process.exit(failed ? 1 : 0);
+})();

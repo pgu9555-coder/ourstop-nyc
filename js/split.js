@@ -164,9 +164,85 @@
     return { expenses: out, paid: paid };
   }
 
+  /** The venue a meetup room settled on: a locked plan if there is one, else the first
+   *  place everyone liked (votes from people no longer in the room don't count). */
+  function roomVenue(d) {
+    var room = (d && d.room) || {}, plan = room.meet && room.meet.plan;
+    if (plan) {
+      var pv = plan.venue || plan;
+      if (pv && pv.name) return { id: pv.id || plan.venueId || null, name: String(pv.name) };
+    }
+    var people = (d && d.people) || [], ids = {};
+    people.forEach(function (p) { ids[p.id] = true; });
+    if (people.length < 2) return null;
+    var yes = {}, venue = {}, order = [];
+    ((d && d.votes) || []).forEach(function (v) {
+      if (!ids[v.person_id] || !(v.vote > 0)) return;
+      if (!yes[v.venue_id]) { yes[v.venue_id] = {}; order.push(v.venue_id); }
+      yes[v.venue_id][v.person_id] = true;
+      venue[v.venue_id] = v.venue;
+    });
+    for (var i = 0; i < order.length; i++) {
+      var id = order[i];
+      if (Object.keys(yes[id]).length === people.length && venue[id] && venue[id].name) return { id: id, name: String(venue[id].name) };
+    }
+    return null;
+  }
+
+  /**
+   * Snapshot of a loaded room for the My trips list (stored in localStorage, so keep it small).
+   * d: {room, people, votes}; me: this browser's person id in the room (or null).
+   * owe: what `me` still has to pay (-) or collect (+) over unpaid transfers, in cents.
+   */
+  function tripSummary(d, me) {
+    var room = (d && d.room) || {}, people = (d && d.people) || [];
+    var b = room.bill && room.bill.kind === 'ledger' ? room.bill : null;
+    var ids = people.map(function (p) { return p.id; });
+    var mine = ids.indexOf(me) >= 0;
+    var expenses = b ? (b.expenses || []) : [], paid = (b && b.paid) || {};
+    var r = settle(expenses, ids), owe = 0, unpaid = 0;
+    r.transfers.forEach(function (t) {
+      if (paid[t.from + '>' + t.to]) return;
+      unpaid++;
+      if (t.from === me) owe -= t.cents;
+      if (t.to === me) owe += t.cents;
+    });
+    var ledgerOnly = !!b && (b.origin === 'ledger' || (b.origin !== 'meetup' && !room.meet));
+    var v = ledgerOnly ? null : roomVenue(d);
+    return {
+      kind: ledgerOnly ? 'ledger' : 'meetup', nExp: expenses.length, total: r.total,
+      mine: mine, owe: mine ? owe : 0, transfers: r.transfers.length, unpaid: unpaid,
+      stop: room.meet && room.meet.name ? String(room.meet.name) : null, venue: v ? v.name : null,
+    };
+  }
+
+  /** One short status for a trip card: {pill, tone, sub}. sum: tripSummary() output (or null for
+   *  entries saved before summaries existed). pill is the badge text, sub the line under the name. */
+  function tripStatus(sum, kind) {
+    kind = (sum && sum.kind) || kind || 'meetup';
+    var ledger = kind === 'ledger';
+    if (!sum) return { pill: '', tone: 'grey', sub: ledger ? 'Trip ledger' : 'Meetup' };
+    var money = null, tone = 'grey';
+    if (sum.nExp) {
+      if (sum.transfers && !sum.unpaid) { money = 'Settled 🎉'; tone = 'live'; }
+      else if (sum.owe < 0) { money = 'You owe ' + money_(-sum.owe); tone = 'coral'; }
+      else if (sum.owe > 0) { money = 'You\'re owed ' + money_(sum.owe); tone = 'pink'; }
+      else if (!sum.transfers) money = 'Settled';
+      else money = sum.mine ? 'You\'re square' : money_(sum.total) + ' total';
+    }
+    if (ledger) {
+      return { pill: money || 'No expenses yet', tone: tone,
+        sub: 'Trip ledger' + (sum.nExp ? ' · ' + money_(sum.total) : '') };
+    }
+    var stage = sum.venue ? 'Matched: ' + sum.venue : sum.stop ? 'Meeting at ' + sum.stop : 'Picking a spot';
+    return money ? { pill: money, tone: tone, sub: stage } : { pill: stage, tone: sum.venue ? 'live' : sum.stop ? 'blue' : 'grey', sub: 'Meetup' };
+  }
+  var money_ = money;
+
   var api = { NYC_TAX: NYC_TAX, allocate: allocate, expenseTotal: expenseTotal, settle: settle,
     originOf: originOf, mergeLedger: mergeLedger,
-    money: money, parseMoney: parseMoney, parseTipPct: parseTipPct, venmoLink: venmoLink };
+    money: money, parseMoney: parseMoney, parseTipPct: parseTipPct, venmoLink: venmoLink,
+    roomVenue: roomVenue, tripSummary: tripSummary, tripStatus: tripStatus };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PintuSplit = api;
 })(typeof window !== 'undefined' ? window : this);

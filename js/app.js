@@ -153,10 +153,24 @@
   }
   function saveTrips(list) { lsSet(TRIPS_KEY, JSON.stringify(list)); }
   /** Remember a room this browser has opened (the Trips screen lists these). */
+  // Each entry: {code, name, kind, lastOpened, sum}; sum is a Split.tripSummary() snapshot
+  // for the status badge (null on entries saved before summaries existed, filled in on the next load).
   function rememberTrip(code, name, kind) {
-    var list = loadTrips().filter(function (t) { return t.code !== code; });
-    list.unshift({ code: code, name: name, kind: kind, lastOpened: Date.now() });
+    var all = loadTrips(), old = all.filter(function (t) { return t.code === code; })[0];
+    var list = all.filter(function (t) { return t.code !== code; });
+    list.unshift({ code: code, name: name, kind: kind, lastOpened: Date.now(), sum: (old && old.sum) || null });
     saveTrips(list.slice(0, 200));
+  }
+  /** Refresh a remembered trip's name and status from loaded room data. Returns the entry (or null). */
+  function noteTripSummary(code, d, me) {
+    if (!code || !d || !d.room || isDemo(code)) return null;
+    var list = loadTrips(), t = list.filter(function (x) { return x.code === code; })[0];
+    if (!t) return null;
+    var sum = Split.tripSummary(d, me);
+    if (JSON.stringify(t.sum) === JSON.stringify(sum) && t.name === d.room.name && t.kind === sum.kind) return t;
+    t.sum = sum; t.name = d.room.name; t.kind = sum.kind;
+    saveTrips(list);
+    return t;
   }
 
   function toSubwayOrigin(o) {
@@ -485,18 +499,15 @@
     document.title = 'My trips · Pintu';
     var all = loadTrips(), f = S.tripFilter;
     var list = all.filter(function (t) { return f === 'all' || t.kind === (f === 'ledgers' ? 'ledger' : 'meetup'); });
-    var weekAgo = dayStart(Date.now()) - 6 * 864e5, today = dayStart(Date.now());
+    var weekAgo = dayStart(Date.now()) - 6 * 864e5;
     var recent = list.filter(function (t) { return t.lastOpened >= weekAgo; });
     var earlier = list.filter(function (t) { return t.lastOpened < weekAgo; });
 
     function row(t) {
       var ledger = t.kind === 'ledger';
-      var live = t.lastOpened >= today ? '<span class="pill live"><span class="live-dot" aria-hidden="true"></span>Live</span>' : '';
-      return '<a class="card-link trip-card" href="#/r/' + esc(t.code) + (ledger ? '/ledger' : '') + '" data-trip-money="' + esc(t.code) + '">' +
+      return '<a class="card-link trip-card" href="#/r/' + esc(t.code) + (ledger ? '/ledger' : '') + '" data-trip="' + esc(t.code) + '">' +
         '<span class="tile ' + (ledger ? 'pink' : 'blue') + '">' + icon(ledger ? 'receipt' : 'pin') + '</span>' +
-        '<span class="txt"><span class="t">' + esc(t.name) + '</span>' +
-        '<span class="s">' + (ledger ? 'Trip ledger' : 'Meetup') + ' · room <span class="num">' + esc(t.code) + '</span></span></span>' +
-        live + (ledger ? '<span class="pill pill-money grey"></span>' : '') + '</a>';
+        tripStatusHTML(t) + '</a>';
     }
     var body = '';
     if (!all.length) {
@@ -511,17 +522,28 @@
     var chip = function (key, label) {
       return '<button class="chip" type="button" data-act="trip-filter" data-f="' + key + '" aria-pressed="' + (f === key) + '">' + label + '</button>';
     };
-    var ledgers = list.filter(function (t) { return t.kind === 'ledger'; });
     show('<main class="screen has-tabs"><div class="content">' +
       '<h1 class="screen-title" style="text-align:center;font-size:19px">My trips</h1>' +
       '<div class="chip-row" role="group" aria-label="Filter trips">' + chip('all', 'All') + chip('meetups', 'Meetups') + chip('ledgers', 'Ledgers') + '</div>' +
       body +
       '<p class="footer-note" style="margin-top:6px">Saved on this phone. Use Backup &amp; restore to move them.</p>' +
       '</div>' + tabbar('trips') + '</main>');
-    // Ledger rows fill in their totals once each room has loaded (in local mode this is instant).
-    ledgers.forEach(function (t) {
-      storeFor(t.code).load(t.code).then(function (d) { if (S.route === 'trips' && d) tripMoney(t.code, d); }).catch(function () {});
+    // Rows show the status saved last time at once, then catch up as each room loads
+    // (someone else may have added an expense or matched a place since).
+    list.forEach(function (t) {
+      storeFor(t.code).load(t.code).then(function (d) {
+        var fresh = d && noteTripSummary(t.code, d, getMe(t.code));
+        var el = fresh && S.route === 'trips' && document.querySelector('[data-trip="' + t.code + '"]');
+        if (el) el.querySelector('.trip-status').outerHTML = tripStatusHTML(fresh);
+      }).catch(function () {});
     });
+  }
+  // Name, one status line and a badge: "Matched: Lucali" / "You owe $38.66" / "Settled".
+  function tripStatusHTML(t) {
+    var st = Split.tripStatus(t.sum, t.kind);
+    return '<span class="trip-status"><span class="txt"><span class="t">' + esc(t.name) + '</span>' +
+      '<span class="s">' + esc(st.sub) + ' · room <span class="num">' + esc(t.code) + '</span></span></span>' +
+      (st.pill ? '<span class="pill ' + st.tone + '" title="' + esc(st.pill) + '">' + esc(st.pill) + '</span>' : '') + '</span>';
   }
 
 
@@ -558,6 +580,8 @@
       var code = await store.createRoom(name + '’s meetup');
       var me = await store.addPerson(code, { name: name });
       setMe(code, me.id);
+      // The host is kept in the bill jsonb (no extra column); without `kind` it is not a ledger yet.
+      await store.updateRoom(code, { bill: { hostId: me.id } });
       location.hash = '#/r/' + code;
     } catch (err) { fail(err); btn.disabled = false; }
   }
@@ -683,6 +707,7 @@
     if (!S.data || !S.code) return;
     if (isBusy()) { S.dirty = true; return; }
     S.dirty = false;
+    noteTripSummary(S.code, S.data, S.me);   // keeps the My trips status current
     var R = {
       where: renderWhere, spots: renderSpots, food: renderFood, share: renderShare, ledger: renderLedger,
     }[S.route];
@@ -779,7 +804,7 @@
       '<div class="person-head">' + avatar(p, i, 'lg') +
         '<span class="nm">' + esc(p.name) + (mine ? '<span class="tag-you">You</span>' : '') + '</span>' +
         '<span class="grow"></span>' +
-        (mine ? '' : '<button class="remove" type="button" data-act="remove-person" data-id="' + esc(p.id) + '" aria-label="Remove ' + esc(p.name) + '">×</button>') +
+        (canRemove(p.id) ? '<button class="remove" type="button" data-act="remove-person" data-id="' + esc(p.id) + '" aria-label="' + (mine ? 'Leave this meetup' : 'Remove ' + esc(p.name)) + '">×</button>' : '') +
       '</div>' +
       '<form class="origin-box" data-origin-form="' + esc(p.id) + '" role="search">' +
         '<label class="grow" style="display:block"><span class="sr">' + esc(p.name) + '\'s starting point</span>' +
@@ -790,7 +815,20 @@
       '</form>' +
       '<div class="results-box" data-origin-results="' + esc(p.id) + '" hidden></div>' +
       (origin ? '' : '<div class="person-note">No starting point yet</div>') +
+      (mine && origin && S.data.room.meet && !hasVoted(p.id)
+        ? '<a class="btn btn-primary btn-block start-swiping" href="#/r/' + esc(S.code) + '/food">Start swiping →</a>' : '') +
       '</div>';
+  }
+  function hasVoted(pid) { return (S.data.votes || []).some(function (v) { return v.person_id === pid; }); }
+
+  // Just picked "I'm Cai": take them to their card and ask where they're coming from.
+  function afterClaim(p) {
+    var first = (p.name || '').trim().split(' ')[0] || p.name;
+    if (S.route !== 'where') { toast('Hi ' + first + '!'); return; }
+    var card = $('[data-person="' + p.id + '"]'), input = originInput(p.id);
+    if (card) card.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    if (input && !p.origin) input.focus({ preventScroll: true });
+    toast(p.origin ? 'Hi ' + first + '!' : 'Hi ' + first + ' — where are you coming from?');
   }
 
   // A friend opening the invite link may already be on the list (the host
@@ -1831,8 +1869,9 @@
     var code = S.code, room = S.data.room;
     var base = ledgerOf(room);
     var origin = billOrigin(room) || 'meetup';   // first expense in a meetup room
+    var host = roomHostId(room);
     var local = { expenses: next.expenses || [], paid: next.paid || {} };
-    room.bill = Object.assign({}, local, { kind: 'ledger', origin: origin });   // optimistic
+    room.bill = Object.assign({}, local, { kind: 'ledger', origin: origin }, host ? { hostId: host } : {});   // optimistic
     render();
     ledgerQueue = ledgerQueue.then(async function () {
       var fresh = null;
@@ -1840,12 +1879,54 @@
       var serverRoom = fresh && fresh.room;
       var merged = Split.mergeLedger(base, local, serverRoom ? ledgerOf(serverRoom) : null);
       var keepOrigin = (serverRoom && billOrigin(serverRoom)) || origin;
-      var bill = Object.assign({}, merged, { kind: 'ledger', origin: keepOrigin });
+      var bill = Object.assign({}, merged, { kind: 'ledger', origin: keepOrigin }, host ? { hostId: host } : {});
       await storeFor(code).updateRoom(code, { bill: bill });
       if (S.code === code && S.data) { S.data.room.bill = bill; render(); }
     }).catch(function (err) { fail(err); if (S.code === code) refresh(); });
   }
   function nameOf(id) { return personName(id); }
+
+  // Who made the room (stored as bill.hostId at creation). Rooms from before that have none:
+  // anyone may remove anyone there, as before.
+  function roomHostId(room) { return (room && room.bill && room.bill.hostId) || null; }
+  // Only the host, or the person themselves, gets a × on a person. ledgerView: the ledger's People
+  // tab, which (in old rooms) always showed ×; the meetup list never showed one on your own card.
+  function canRemove(pid, ledgerView) {
+    var host = roomHostId(S.data && S.data.room);
+    if (!host) return ledgerView || pid !== S.me;   // rooms from before hosts were stored: unchanged
+    return !!S.me && (pid === S.me || S.me === host);
+  }
+
+  // "Split the bill" from a match: name the ledger after the place and night, and start the first expense.
+  function matchHandoff() {
+    var room = S.data.room;
+    var v = Split.roomVenue(S.data);   // the locked plan (room.meet.plan) if any, else the first match
+    if (!v) { var m = roomMatches()[0]; v = m && m.venue && m.venue.name ? { name: m.venue.name } : null; }
+    if (!v || ledgerOf(room).expenses.length) return;
+    var t = hangoutTime(), d = new Date(t.date + 'T00:00:00Z');
+    if (/['’]s meetup$/.test(room.name || '')) {   // still the default "<name>’s meetup"
+      room.name = (v.name + ' · ' + DAY_NAMES[t.dow] + ' ' + MONTHS[d.getUTCMonth()] + ' ' + d.getUTCDate()).slice(0, 60);
+      storeFor(S.code).updateRoom(S.code, { name: room.name }).catch(fail);
+    }
+    S.ledgerTab = 'expenses';
+    render();
+    openExpenseDialog(null, { title: ('Dinner at ' + v.name).slice(0, 60), taxTip: true });
+  }
+
+  // Settle tab extras: ask the person who is owed for their Venmo, and celebrate when all is paid.
+  function settleExtrasHTML(r, L) {
+    var me = peopleList()[personIndex(S.me)], html = '';
+    var allPaid = r.transfers.length && r.transfers.every(function (t) { return L.paid[t.from + '>' + t.to]; });
+    if (allPaid) return '<div class="all-settled" role="status">All settled 🎉</div>';
+    var owedToMe = me && r.transfers.some(function (t) { return t.to === me.id && !L.paid[t.from + '>' + t.to]; });
+    if (owedToMe && !me.venmo) {
+      html += '<form class="venmo-ask" id="venmoAskForm"><div class="heading-sm">Add your Venmo so friends can pay you in one tap</div>' +
+        '<div class="input-row"><label class="grow" style="display:block"><span class="sr">Your Venmo username</span>' +
+        '<input class="input" data-venmo="' + esc(me.id) + '" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false"></label>' +
+        '<button class="btn btn-primary" type="submit">Save</button></div></form>';
+    }
+    return html;
+  }
 
   function renderLedgerNew() {
     document.title = 'Trip ledger · Pintu';
@@ -1874,14 +1955,16 @@
       var code = await store.createRoom(trip);
       var row = await store.addPerson(code, { name: me });
       setMe(code, row.id);
-      await store.updateRoom(code, { bill: { kind: 'ledger', origin: 'ledger', expenses: [], paid: {} } });
+      await store.updateRoom(code, { bill: { kind: 'ledger', origin: 'ledger', expenses: [], paid: {}, hostId: row.id } });
       location.hash = '#/r/' + code + '/ledger';
     } catch (err) { fail(err); btn.disabled = false; }
   }
 
   function renderLedger() {
-    var room = S.data.room, tab = S.ledgerTab || 'expenses';
-    var people = peopleList(), set = ledgerSettle(), L = set.L, r = set.r;
+    var room = S.data.room, people = peopleList(), set = ledgerSettle(), L = set.L, r = set.r;
+    // A brand-new ledger with just you: start on People so adding friends comes first.
+    if (!S.ledgerTab && isLedgerRoom() && people.length < 2 && !L.expenses.length) S.ledgerTab = 'people';
+    var tab = S.ledgerTab || 'expenses';
     document.title = room.name + ' · Pintu';
     var share = '<a class="back" href="#/r/' + esc(S.code) + '/room" aria-label="Share room" style="color:var(--ink)">' +
       '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + ICON.share + '</svg></a>';
@@ -1900,9 +1983,11 @@
           '<label style="display:block"><span class="sr">Venmo username for ' + esc(p.name) + '</span>' +
           '<input class="input-inline venmo-input" style="background:var(--field);border:1px solid var(--line);border-radius:10px;padding:0 10px;height:38px;min-height:38px" ' +
           'data-venmo="' + esc(p.id) + '" value="' + esc(p.venmo ? '@' + p.venmo : '') + '" placeholder="Venmo @username (optional)" autocomplete="off"></label></div>' +
-          '<button class="round-btn" style="width:40px;height:40px;border:0;background:none;color:var(--ink-soft);font-size:18px" type="button" data-act="ledger-remove" data-id="' + esc(p.id) + '" aria-label="Remove ' + esc(p.name) + '">×</button>' +
+          (canRemove(p.id, true) ? '<button class="round-btn" style="width:40px;height:40px;border:0;background:none;color:var(--ink-soft);font-size:18px" type="button" data-act="ledger-remove" data-id="' + esc(p.id) + '" aria-label="Remove ' + esc(p.name) + '">×</button>' : '') +
           '</div>';
       }).join('') : '<div class="empty">Nobody yet.</div>') + '</div>' +
+      (people.length < 2 ? '<div class="onboard-card"><p>Who\'s on this trip? Add names or <b>Invite friends</b>.</p>' +
+        '<button class="btn btn-primary" type="button" data-act="invite">' + icon('share', 'sm') + 'Invite friends</button></div>' : '') +
       '<form class="add-friend-form" id="ledgerPersonForm"><label class="grow" style="display:block"><span class="sr">Name</span>' +
       '<input class="input" name="name" maxlength="40" placeholder="Add a name" autocomplete="off" required></label>' +
       '<button class="btn btn-primary" type="submit">Add</button></form>';
@@ -1921,7 +2006,7 @@
       '<button class="add-dash" type="button" data-act="add-expense">+ Add expense</button>' +
       settlePanelHTML(r, people);
     } else {
-      body = '<div class="list-card">' + people.map(function (p, i) {
+      body = settleExtrasHTML(r, L) + '<div class="list-card">' + people.map(function (p, i) {
         var net = r.balances[p.id] || 0;
         var cls = net > 0 ? 'in' : net < 0 ? 'out' : '';
         return '<div class="bal-row">' + avatar(p, i, 'lg') +
@@ -1946,6 +2031,7 @@
       '<div class="seg-tabs" role="tablist" aria-label="Ledger sections">' + tabBtns + '</div>' +
       '<div id="ledgerBody" role="tabpanel" aria-labelledby="tab-' + tab + '">' + body + '</div>' +
       '</div></main>');
+    if (S.handoff === S.code) { S.handoff = null; matchHandoff(); }
   }
 
   function settlePanelHTML(r, people) {
@@ -1968,7 +2054,7 @@
       '</section>';
   }
 
-  function openExpenseDialog(id) {
+  function openExpenseDialog(id, preset) {   // preset (new expense only): {title, taxTip}
     var dlg = document.getElementById('expDlg');
     if (!dlg) {
       dlg = document.createElement('dialog');
@@ -1990,10 +2076,11 @@
     var people = peopleList();
     dlg.dataset.editing = e ? e.id : '';
     var payer = e ? e.payerId : (S.me || (people[0] && people[0].id));
+    var taxOn = e ? !!e.taxTip : !!(preset && preset.taxTip);
     dlg.innerHTML = '<form method="dialog" class="dlg" id="expenseForm">' +
       '<h3 id="expTitle">' + (e ? 'Edit expense' : 'Add expense') + '</h3>' +
       '<label class="field"><span class="caption">What was it?</span>' +
-        '<input class="input" name="title" maxlength="60" placeholder="Dinner at Jongro BBQ" required value="' + esc(e ? e.title : '') + '"></label>' +
+        '<input class="input" name="title" maxlength="60" placeholder="Dinner at Jongro BBQ" required value="' + esc(e ? e.title : (preset && preset.title) || '') + '"></label>' +
       '<label class="field"><span class="caption">Amount (USD)</span>' +
         '<div class="money"><span>$</span><input class="input num" name="amount" inputmode="decimal" placeholder="0.00" required value="' + (e ? (e.cents / 100).toFixed(2) : '') + '"></div></label>' +
       '<label class="field"><span class="caption">Paid by</span>' +
@@ -2004,8 +2091,8 @@
         var on = e ? (e.among || []).indexOf(p.id) >= 0 : true;
         return '<label class="check-row"><input type="checkbox" name="among" value="' + esc(p.id) + '"' + (on ? ' checked' : '') + '>' + esc(p.name) + '</label>';
       }).join('') + '</div></div>' +
-      '<label class="check-row"><input type="checkbox" name="taxTip"' + (e && e.taxTip ? ' checked' : '') + '>Add NYC tax + tip</label>' +
-      '<div class="tip-row" data-tip-row' + (e && e.taxTip ? '' : ' hidden') + '>' +
+      '<label class="check-row"><input type="checkbox" name="taxTip"' + (taxOn ? ' checked' : '') + '>Add NYC tax + tip</label>' +
+      '<div class="tip-row" data-tip-row' + (taxOn ? '' : ' hidden') + '>' +
         '<span class="caption">Tax ' + Split.NYC_TAX + '% · tip</span>' +
         '<input class="input num" name="tipPct" inputmode="decimal" value="' + (e && e.tipPct != null ? e.tipPct : 20) + '" aria-label="Tip percent">' +
         '<span class="caption">%</span></div>' +
@@ -2016,7 +2103,7 @@
         '<button class="btn btn-primary" type="submit">Save</button></div>' +
       '</form>';
     dlg.showModal ? dlg.showModal() : dlg.setAttribute('open', '');
-    setTimeout(function () { var t = dlg.querySelector('[name=title]'); if (t) t.focus(); }, 30);
+    setTimeout(function () { var t = dlg.querySelector(preset && preset.title ? '[name=amount]' : '[name=title]'); if (t) t.focus(); }, 30);
   }
 
   function saveExpenseFromDialog(dlg) {
@@ -2069,20 +2156,6 @@
       .catch(function () { prompt('Copy this:', text); });
   }
 
-  // Trip list money line for a ledger: "You get $X" / "You owe $X" / "Settled".
-  function tripMoney(code, d) {
-    var row = document.querySelector('[data-trip-money="' + code + '"]');
-    if (!row || !d || !d.room.bill || d.room.bill.kind !== 'ledger') return;
-    var people = d.people.map(function (p) { return p.id; });
-    var me = getMe(code), mine = people.indexOf(me) >= 0 ? me : null;
-    var r = Split.settle((d.room.bill.expenses || []), people);
-    var total = Split.money(r.total), owed = mine ? (r.balances[mine] || 0) : 0;
-    var label = !mine ? 'total ' + total : owed > 0 ? 'You get ' + Split.money(owed) : owed < 0 ? 'You owe ' + Split.money(-owed) : 'Settled';
-    var cls = owed > 0 ? 'pink' : owed < 0 ? 'coral' : 'grey';
-    row.querySelector('.s').textContent = 'Trip ledger · ' + total;
-    var pill = row.querySelector('.pill-money');
-    if (pill) { pill.className = 'pill pill-money ' + cls; pill.textContent = label; }
-  }
 
 
   // ------------------------------------------------------------ invite
@@ -2313,10 +2386,11 @@
       if (!p) return;
       lsSet('pintu_name', p.name);
       setMe(S.code, p.id); render(); refresh();
+      afterClaim(p);
     },
     'remove-person': async function (t) {
       var p = peopleList()[personIndex(t.dataset.id)];
-      if (!p || !confirm('Remove ' + p.name + ' from this meetup?')) return;
+      if (!p || !canRemove(p.id) || !confirm('Remove ' + p.name + ' from this meetup?')) return;
       try { await storeFor(S.code).removePerson(p.id); if (p.id === S.me) { S.me = null; lsSet('pintu_me_' + S.code, ''); } refresh(); }
       catch (err) { fail(err); }
     },
@@ -2361,7 +2435,7 @@
     'vote': function (t) { castVote(t.dataset.v, +t.dataset.vote); },
     'match-dismiss': function () { dismissMatch(); },
     'match-dismiss-bg': function (t, e) { if (e.target === t) dismissMatch(); },
-    'match-split': function () { S.celebrate = null; },
+    'match-split': function () { S.celebrate = null; S.handoff = S.code; },   // the ledger picks this up (matchHandoff)
     'lock-plan': function (t) { lockPlan(t.dataset.v); },
     'unlock-plan': function () { unlockPlan(); },
     'share-plan': function () { sharePlan(); },
@@ -2374,11 +2448,14 @@
     'share': function () { shareInvite(); },
     'invite': function () { shareInvite(); },
     'ledger-tab': function (t) { S.ledgerTab = t.dataset.t; render(); },
-    'add-expense': function () { openExpenseDialog(null); },
+    'add-expense': function () {
+      if (peopleList().length < 2) { toast('Add at least one more person first'); S.ledgerTab = 'people'; render(); return; }
+      openExpenseDialog(null);
+    },
     'edit-expense': function (t) { openExpenseDialog(t.dataset.id); },
     'ledger-remove': async function (t) {
       var p = peopleList()[personIndex(t.dataset.id)];
-      if (!p) return;
+      if (!p || !canRemove(p.id, true)) return;
       // Removing someone who is on an expense would change everyone's balances,
       // so they have to be taken off those expenses first.
       var L = ledgerOf(S.data.room);
@@ -2434,6 +2511,7 @@
       var pp = peopleList()[personIndex(pid)];
       if (pp) pp.venmo = handle;
       storeFor(S.code).updatePerson(pid, { venmo: handle }).catch(fail);
+      if (e.target.closest('#venmoAskForm') && handle) { toast('Venmo saved — friends can pay you in one tap'); setTimeout(render, 0); }
       return;
     }
     if (e.target.id !== 'whenDate' && e.target.id !== 'whenTime') return;
@@ -2445,7 +2523,8 @@
     var f = e.target;
     e.preventDefault();
     // Typing defers redraws (isBusy); a submitted add-name form is done typing.
-    if (/^(addFriendForm|ledgerPersonForm|joinAsForm|spinAddForm)$/.test(f.id) && document.activeElement) document.activeElement.blur();
+    if (/^(addFriendForm|ledgerPersonForm|joinAsForm|spinAddForm|venmoAskForm)$/.test(f.id) && document.activeElement) document.activeElement.blur();
+    if (f.id === 'venmoAskForm') return;   // the blur above fires the input's change, which saves it
     if (f.id === 'joinForm') return handleJoinHome(f);
     if (f.id === 'createForm') return createRoomFromForm(f);
     if (f.id === 'joinRoomForm') {

@@ -605,6 +605,15 @@ dialog h3 { font-size: 18px; color: var(--green); }
 .trip-card .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .trip-card .t { font-size: 14.5px; font-weight: 700; overflow-wrap: anywhere; }
 .trip-card .s { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.trip-card .trip-status { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.trip-card .trip-status .pill { display: block; max-width: 48%; line-height: 24px; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+.all-settled { text-align: center; padding: 14px; border-radius: var(--r-lg); background: var(--green-tint); color: var(--green-mid); font-weight: 700; font-size: 15px; margin-bottom: 10px; }
+.venmo-ask { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--r-lg); background: var(--pink-tint); margin-bottom: 10px; }
+.venmo-ask .heading-sm { color: var(--pink-ink); }
+.onboard-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--r-lg); background: var(--green-tint); margin-bottom: 10px; }
+.onboard-card p { margin: 0; font-size: 14px; }
+.onboard-card .btn { gap: 6px; align-self: flex-start; }
+.start-swiping { align-self: stretch; }
 .trip-empty { text-align: center; padding: 36px 12px; color: var(--ink-soft); font-size: 14px; display: flex; flex-direction: column; gap: 14px; align-items: center; }
 .trip-empty p { max-width: 30ch; }
 
