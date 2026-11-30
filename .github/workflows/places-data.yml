@@ -1,6 +1,12 @@
 # Rebuilds the restaurant data the food deck reads (data/places/*.json):
 # NYC health inspection places + hours/websites from OpenStreetMap + each
 # place's own share photo. Needs open internet, so it runs here.
+#
+# If OpenStreetMap (Overpass) is down, build_extras.py / build_fun.py keep the
+# last committed hours/photos/websites and say "stale": true; the job still
+# commits the fresh DOHMH places, then opens (or updates) one GitHub issue
+# "Monthly data refresh failed". A real failure (DOHMH down, tests failing)
+# fails the job and opens/updates the same issue.
 name: Refresh places data
 
 on:
@@ -13,10 +19,12 @@ on:
       - scripts/build_places.py
       - scripts/build_extras.py
       - scripts/build_fun.py
+      - scripts/build_meta.py
       - .github/workflows/places-data.yml
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: places-data
@@ -30,28 +38,66 @@ jobs:
         shell: bash -eo pipefail {0}   # a failing script must stop the job, even when piped to tee
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Places from NYC health inspections
         run: python3 scripts/build_places.py data/subway.json data/places
       - name: Hours, websites and photos
+        # Falls back to the extras committed at HEAD when Overpass is down.
         run: python3 scripts/build_extras.py data/places | tee extras-stats.json
       - name: Night out (bars, karaoke, games, shows)
         run: python3 scripts/build_fun.py data/subway.json data/fun | tee fun-stats.json
+      - name: Data date and counts (data/meta.json)
+        run: python3 scripts/build_meta.py data
       - name: Tests
         run: node tests/run.js
       - name: Commit if changed
         run: |
           git config user.name "pintu-data-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/places data/fun
+          git add data/places data/fun data/meta.json
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git commit -m "Refresh places data: $(cat extras-stats.json) $(cat fun-stats.json)"
           # Code may have been pushed while this ran; data files are only written here.
           git pull --rebase origin main
           git push
+      - name: Was any source stale?
+        id: stale
+        if: always()
+        run: |
+          if grep -qs '"stale": true' extras-stats.json fun-stats.json; then
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Open or update the "Monthly data refresh failed" issue
+        if: failure() || steps.stale.outputs.stale == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const read = (f) => { try { return fs.readFileSync(f, 'utf8').trim(); } catch { return '(none)'; } };
+            const title = 'Monthly data refresh failed';
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const failed = '${{ job.status }}' === 'failure';
+            const body = [
+              failed
+                ? `The data refresh job **failed**; nothing new was committed. See ${run}`
+                : `The data refresh ran, but OpenStreetMap (Overpass) was unavailable, so hours/photos/websites were reused from the previous data (stale). See ${run}`,
+              '', `extras: \`${read('extras-stats.json')}\``, `fun: \`${read('fun-stats.json')}\``,
+              '', 'Re-run the workflow (Actions -> Refresh places data -> Run workflow) once the sources are back.',
+            ].join('\n');
+            const { data: open } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo, state: 'open', per_page: 100,
+            });
+            const existing = open.find((i) => i.title === title && !i.pull_request);
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo, issue_number: existing.number, body,
+              });
+            } else {
+              await github.rest.issues.create({ owner: context.repo.owner, repo: context.repo.repo, title, body });
+            }

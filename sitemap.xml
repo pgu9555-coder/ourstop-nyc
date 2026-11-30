@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Only the home page: in-app pages (#/privacy, #/terms, #/contact) are hash routes, which crawlers treat as the same URL. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://pintu-nyc.vercel.app/</loc>
+  </url>
+</urlset>

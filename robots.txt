@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://pintu-nyc.vercel.app/sitemap.xml

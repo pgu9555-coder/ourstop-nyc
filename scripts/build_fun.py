@@ -11,11 +11,17 @@ Rows use the same 12 fields as data/places, with the activity type in the
 cuisine slot and the OSM id in the first slot:
   [osmid, name, type, address, "", lat, lon, meters, hours, website, image, bookUrl]
 
+If Overpass is down the existing data/fun files are left as they are, a
+WARNING is logged and the script exits 0 with "stale": true in its stats
+(exit 1 if there are no previous files). --offline (or PINTU_OFFLINE=1)
+skips the network to test that.
+
 Usage:
-    python3 nyc/scripts/build_fun.py nyc/data/subway.json nyc/data/fun
+    python3 nyc/scripts/build_fun.py [--offline] nyc/data/subway.json nyc/data/fun
 """
 import concurrent.futures as cf
 import datetime
+import glob
 import re
 import json
 import os
@@ -26,8 +32,8 @@ import urllib.request
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build_extras import OVERPASS, NYC_BBOX, UA, BOOKING, clean_url, haversine_m, log, norm_key, site_info, \
-    clean_row, SPAM_SITES  # noqa: E402
+from build_extras import NYC_BBOX, UA, BOOKING, clean_url, haversine_m, log, norm_key, site_info, \
+    clean_row, SPAM_SITES, OverpassDown, overpass_query, take_flags, warn  # noqa: E402
 from build_places import title  # noqa: E402
 
 RADIUS_M = 800          # a little farther than food: people walk further for a night out
@@ -55,23 +61,29 @@ TYPES = [
 def overpass_fun():
     parts = "".join(f"nwr{f}[\"name\"]({NYC_BBOX});" for _, f in TYPES)
     q = f"[out:json][timeout:300];({parts});out center tags;"
-    body = urllib.parse.urlencode({"data": q}).encode()
-    last = None
-    for attempt in range(3):
-        for url in OVERPASS:
-            try:
-                req = urllib.request.Request(url, data=body, headers={"User-Agent": UA})
-                with urllib.request.urlopen(req, timeout=360) as r:
-                    els = json.load(r)["elements"]
-                if len(els) > 1000:
-                    log(f"overpass: {len(els)} fun places from {url}")
-                    return els
-                last = f"only {len(els)} elements"
-            except Exception as e:  # noqa: BLE001
-                last = e
-                log(f"overpass {url} failed: {e}")
-        time.sleep(30)
-    sys.exit(f"Overpass unavailable: {last}")
+    return overpass_query(q, 1000)
+
+
+def keep_previous(out_dir, why):
+    """Overpass is down: leave the committed data/fun files as they are.
+    Exits 1 when there is nothing to fall back on."""
+    rows, ids, photo, hours = 0, set(), set(), set()
+    for f in glob.glob(os.path.join(out_dir, "*.json")):
+        try:
+            for p in json.load(open(f, encoding="utf-8")).get("p", []):
+                rows += 1
+                ids.add(p[0])
+                if len(p) >= 12 and p[10]:
+                    photo.add(p[0])
+                if len(p) >= 12 and p[8]:
+                    hours.add(p[0])
+        except (OSError, ValueError):
+            pass
+    if not rows:
+        sys.exit(f"{why}, and there is no previous fun data in {out_dir} to keep.")
+    warn(f"{why}. Keeping the previous night-out data unchanged: {len(ids)} places "
+         f"({len(photo)} with a photo, {len(hours)} with hours) in {out_dir}")
+    print(json.dumps({"fun": len(ids), "photo": len(photo), "hours": len(hours), "stale": True}))
 
 
 # Names that say what a place is, for places tagged only as a bar or restaurant.
@@ -149,13 +161,18 @@ def address(t):
 
 
 def main(argv):
+    argv, _ = take_flags(argv)
     if len(argv) != 3:
         sys.exit(__doc__)
     with open(argv[1], encoding="utf-8") as f:
         stations = json.load(f)["stations"]
     out_dir = argv[2]
+    try:
+        els = overpass_fun()
+    except OverpassDown as e:
+        return keep_previous(out_dir, str(e))
     places, seen = [], set()
-    for e in overpass_fun():
+    for e in els:
         t = e.get("tags", {})
         lat = e.get("lat") or (e.get("center") or {}).get("lat")
         lon = e.get("lon") or (e.get("center") or {}).get("lon")

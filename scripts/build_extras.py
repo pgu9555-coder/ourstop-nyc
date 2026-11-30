@@ -19,8 +19,15 @@ Rows in data/places/<stop>.json grow from 8 to 12 fields:
    hours, website, image, bookUrl]
 Empty string = unknown. Only the Python standard library is needed.
 
+If OpenStreetMap (Overpass) is down, the extras of the last committed data
+are reused (from --previous DIR, else the rows already in the files, else
+git HEAD), a WARNING is logged and the script still exits 0, with
+"stale": true in its stats. It exits 1 if there are no places files or the
+output would carry no extras at all. --offline (or PINTU_OFFLINE=1) skips
+every network call, to test that fallback.
+
 Usage:
-    python3 nyc/scripts/build_extras.py nyc/data/places
+    python3 nyc/scripts/build_extras.py [--offline] [--previous DIR] nyc/data/places
 """
 import concurrent.futures as cf
 import difflib
@@ -28,8 +35,10 @@ import glob
 import html
 import json
 import math
+import os
 import re
 import struct
+import subprocess
 import sys
 import time
 import urllib.error
@@ -157,9 +166,103 @@ def log(*a):
     print(*a, file=sys.stderr, flush=True)
 
 
+def warn(msg):
+    """A WARNING on stderr; also a GitHub Actions annotation when run there."""
+    log(("::warning::" if os.environ.get("GITHUB_ACTIONS") else "WARNING: ") + msg)
+
+
+class OverpassDown(Exception):
+    """Every Overpass mirror failed (or --offline)."""
+
+
+def offline():
+    return os.environ.get("PINTU_OFFLINE", "") not in ("", "0")
+
+
+def take_flags(argv):
+    """Strip --offline / --previous DIR from argv; return (argv, previous dir or None)."""
+    out, prev, i = [], None, 0
+    while i < len(argv):
+        if argv[i] == "--offline":
+            os.environ["PINTU_OFFLINE"] = "1"
+        elif argv[i] == "--previous" and i + 1 < len(argv):
+            prev = argv[i + 1]
+            i += 1
+        else:
+            out.append(argv[i])
+        i += 1
+    return out, prev
+
+
+def git_head_docs(paths):
+    """{path: parsed JSON} for files as committed at git HEAD (one git process)."""
+    out = {}
+    if not paths:
+        return out
+    d = os.path.dirname(os.path.abspath(paths[0]))
+    try:
+        top = subprocess.run(["git", "-C", d, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                             check=True).stdout.strip()
+        rels = [os.path.relpath(os.path.abspath(p), top).replace(os.sep, "/") for p in paths]
+        req = "".join(f"HEAD:{r}\n" for r in rels).encode()
+        res = subprocess.run(["git", "-C", top, "cat-file", "--batch"], input=req, capture_output=True,
+                             check=True).stdout
+        i = 0
+        for p in paths:
+            nl = res.index(b"\n", i)
+            head = res[i:nl].split()
+            i = nl + 1
+            if len(head) == 3 and head[1] == b"blob":
+                size = int(head[2])
+                out[p] = json.loads(res[i:i + size].decode("utf-8"))
+                i += size + 1
+    except (OSError, ValueError, subprocess.CalledProcessError) as e:
+        warn(f"could not read previous data from git: {e}")
+    return out
+
+
+def previous_rows(files, prev_dir=None):
+    """{row id: 12-field row} from the last committed data.
+
+    build_places.py rewrites the files with 8-field rows before this runs, so
+    the extras come from prev_dir if given, else the files themselves if they
+    still have them, else git HEAD."""
+    out = {}
+
+    def add(doc):
+        for r in (doc or {}).get("p", []):
+            if len(r) >= 12:
+                out.setdefault(r[0], r)
+
+    if prev_dir:
+        for f in files:
+            try:
+                add(json.load(open(os.path.join(prev_dir, os.path.basename(f)), encoding="utf-8")))
+            except (OSError, ValueError):
+                pass
+        return out
+    for f in files:
+        try:
+            add(json.load(open(f, encoding="utf-8")))
+        except (OSError, ValueError):
+            pass
+    if not out:
+        for doc in git_head_docs(files).values():
+            add(doc)
+    return out
+
+
 def overpass_places():
     q = (f'[out:json][timeout:300];nwr["amenity"~"^(restaurant|fast_food|cafe|bar|pub|food_court)$"]["name"]'
          f'({NYC_BBOX});out center tags;')
+    return overpass_query(q, 5000)
+
+
+def overpass_query(q, min_elements):
+    """Elements from the first Overpass mirror that answers with enough of
+    them; raises OverpassDown when none does (or in --offline mode)."""
+    if offline():
+        raise OverpassDown("offline mode: Overpass not queried")
     body = urllib.parse.urlencode({"data": q}).encode()
     last = None
     for attempt in range(3):
@@ -168,15 +271,16 @@ def overpass_places():
                 req = urllib.request.Request(url, data=body, headers={"User-Agent": UA})
                 with urllib.request.urlopen(req, timeout=360) as r:
                     els = json.load(r)["elements"]
-                if len(els) > 5000:
-                    log(f"overpass: {len(els)} places from {url}")
+                if len(els) > min_elements:
+                    log(f"overpass: {len(els)} elements from {url}")
                     return els
                 last = f"only {len(els)} elements"
             except Exception as e:  # noqa: BLE001 - try the next mirror
                 last = e
                 log(f"overpass {url} failed: {e}")
-        time.sleep(30)
-    sys.exit(f"Overpass unavailable: {last}")
+        if attempt < 2:
+            time.sleep(30)
+    raise OverpassDown(f"Overpass unavailable: {last}")
 
 
 def norm(name):
@@ -444,20 +548,55 @@ def check_photo(img):
         return ""
 
 
+def stats_of(places, extra):
+    return {"places": len(places), "hours": sum(1 for e in extra.values() if e[0]),
+            "website": sum(1 for e in extra.values() if e[1]), "photo": sum(1 for e in extra.values() if e[2]),
+            "book": sum(1 for e in extra.values() if e[3])}
+
+
+def write_out(docs, extra, stats):
+    if not any(stats[k] for k in ("hours", "website", "photo", "book")):
+        sys.exit("No place has any hours, website, photo or booking link; not writing output.")
+    for f, d in docs.items():
+        d["p"] = [r[:8] + extra[r[0]] for r in d["p"]]
+        with open(f, "w", encoding="utf-8") as out:
+            json.dump(d, out, separators=(",", ":"), ensure_ascii=False)
+    print(json.dumps(stats))
+
+
+def reuse_previous(files, places, prev_dir, why):
+    """Overpass is down: {camis: extras} kept from the last committed data."""
+    prev = previous_rows(files, prev_dir)
+    extra = {camis: list(prev[camis][8:12]) if camis in prev else ["", "", "", ""] for camis in places}
+    kept = sum(1 for c in places if c in prev)
+    s = stats_of(places, extra)
+    warn(f"{why}. Reusing previous hours/website/photo/booking for {kept} of {len(places)} places "
+         f"({len(places) - kept} new places get none): hours={s['hours']} website={s['website']} "
+         f"photo={s['photo']} book={s['book']}")
+    return extra
+
+
 def main(argv):
+    argv, prev_dir = take_flags(argv)
     if len(argv) != 2:
         sys.exit(__doc__)
     files = sorted(glob.glob(argv[1].rstrip("/") + "/*.json"))
     if not files:
         sys.exit("No places files found; run build_places.py first.")
-    grid = osm_index(overpass_places())
-
     docs = {f: json.load(open(f, encoding="utf-8")) for f in files}
     places = {}
     for d in docs.values():
         for r in d["p"]:
             places.setdefault(r[0], r[:8])
     log(f"{len(places)} unique DOHMH places in {len(files)} stop files")
+    if not places:
+        sys.exit("Places files have no rows; build_places.py probably failed.")
+    try:
+        grid = osm_index(overpass_places())
+    except OverpassDown as e:
+        extra = reuse_previous(files, places, prev_dir, str(e))
+        write_out(docs, extra, dict(stats_of(places, extra), stale=True))
+        return
 
     extra = {}
     for camis, r in places.items():
@@ -503,14 +642,7 @@ def main(argv):
     log(f"spam websites dropped: {len(SPAM_SITES)}")
     log(f"places with a photo: {sum(1 for e in extra.values() if e[2])}")
 
-    for f, d in docs.items():
-        d["p"] = [r[:8] + extra[r[0]] for r in d["p"]]
-        with open(f, "w", encoding="utf-8") as out:
-            json.dump(d, out, separators=(",", ":"), ensure_ascii=False)
-    stats = {"places": len(places), "hours": sum(1 for e in extra.values() if e[0]),
-             "website": sum(1 for e in extra.values() if e[1]), "photo": sum(1 for e in extra.values() if e[2]),
-             "book": sum(1 for e in extra.values() if e[3])}
-    print(json.dumps(stats))
+    write_out(docs, extra, stats_of(places, extra))
 
 
 if __name__ == "__main__":

@@ -309,6 +309,11 @@ test('places data still carries hours/photos/booking fields (build_extras ran)',
   for (const f of fs.readdirSync(dir)) for (const r of require(path.join(dir, f)).p) { rows++; if (r.length === 12) full++; }
   assert(full / rows > 0.9, full + '/' + rows + ' rows have the extra fields');
 });
+test('data/meta.json has the footer date and counts (build_meta ran)', () => {
+  const m = require('../data/meta.json');
+  assert(/^\d{4}-\d{2}-\d{2}$/.test(m.updated), 'updated: ' + m.updated);
+  assert(m.places > 4000 && m.fun > 0 && m.photos > 0, JSON.stringify(m));
+});
 
 // --- ledger fixes: removed people, strict money parsing ------------------------
 test('settle: ids not in the people list are ignored and flagged, never "Someone"', () => {

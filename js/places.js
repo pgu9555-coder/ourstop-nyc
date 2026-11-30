@@ -225,6 +225,32 @@
     return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(v.address ? v.name + ', ' + v.address + ', New York' : v.name + ' ' + v.lat + ',' + v.lon);
   }
 
+  // data/meta.json ({updated, places, fun, photos}) is written by the monthly
+  // data workflow. Fetched once per page load; the browser caches it (/data/ is max-age=3600).
+  var meta = null, metaLoading = false;
+  function updatedText() {
+    return meta && /^\d{4}-\d{2}-\d{2}$/.test(meta.updated) ? 'Places data updated ' + meta.updated + '.' : '';
+  }
+  function loadMeta() {
+    if (meta || metaLoading || typeof fetch !== 'function') return;
+    metaLoading = true;
+    fetch('data/meta.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (m) {
+      meta = m || {};
+      var t = updatedText();
+      if (t && root.document) {
+        root.document.querySelectorAll('[data-places-updated]').forEach(function (el) { el.textContent = ' ' + t; });
+      }
+    }).catch(function () { meta = {}; });
+  }
+  /** Footer snippet: ' Places data updated YYYY-MM-DD.' once data/meta.json has loaded
+   *  (an empty placeholder until then, filled in place when the fetch returns). */
+  function dataUpdatedHTML() {
+    loadMeta();
+    var t = updatedText();
+    return '<span data-places-updated>' + (t ? ' ' + t : '') + '</span>';
+  }
+
   root.PintuPlaces = { geocode: geocode, venues: venues, googleMapsLink: googleMapsLink, safeUrl: safeUrl, KINDS: KINDS,
-    GROUPS: GROUPS, SUB_LABEL: SUB_LABEL, NOT_MEALS: NOT_MEALS, GROUP_OF: GROUP_OF, groupOf: groupOf, topGroup: topGroup };
+    GROUPS: GROUPS, SUB_LABEL: SUB_LABEL, NOT_MEALS: NOT_MEALS, GROUP_OF: GROUP_OF, groupOf: groupOf, topGroup: topGroup,
+    dataUpdatedHTML: dataUpdatedHTML };
 })(window);

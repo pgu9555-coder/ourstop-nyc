@@ -148,7 +148,7 @@
   function currentPeriod() { return window.PintuSubway.Subway.periodFor(hangoutTime()); }
   function periodLabel(id) {
     var p = subway.periods.find(function (x) { return x.id === id; });
-    return p ? p.label.toLowerCase() : '';
+    return p ? p.label.toLowerCase().replace(/^(saturday|sunday)/, function (d) { return d[0].toUpperCase() + d.slice(1); }) : '';
   }
   window.PintuApp = { hangoutTime: hangoutTime, partySize: function () { return peopleList().length || 2; } };
 
@@ -211,7 +211,7 @@
       subway.validTo.replace(/(\d{4})(\d{2})(\d{2})/, '$2/$3/$1') + ')' : '';
     return '<footer class="footer-note">Subway times estimated from MTA schedules' + valid + ', not live service.<br>' +
       'Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. ' +
-      'Places from OpenStreetMap; restaurant counts from NYC DOHMH inspection data.</footer>';
+      'Places from OpenStreetMap; restaurant counts from NYC DOHMH inspection data.' + (window.PintuPlaces.dataUpdatedHTML ? window.PintuPlaces.dataUpdatedHTML() : '') + '</footer>';
   }
   function show(html) {
     if (S.map) { S.map.remove(); S.map = null; }
