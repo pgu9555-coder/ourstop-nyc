@@ -48,8 +48,13 @@
   - 试验时请用**单独分支**（会生成 Preview 部署，不影响线上），别直接推 main。
 - **卡点 2：用户还没建 Google 密钥**。需要用户自己做（要绑信用卡，Claude 不能代填付款信息）：Google Cloud 建项目 → 启用 **Places API (New)** → Credentials 建 API key → 「API restrictions」只勾 Places API (New) → Quotas 把照片每日上限设约 30 → 在 **Vercel 项目 Settings → Environment Variables** 加 `GOOGLE_PLACES_KEY`。上线后把 `GOOGLE_PHOTOS` 改成 `true`，并在 Privacy 页说明照片来自 Google。
 
-### B. 安全：Supabase 读权限全开（公开发布前必须修）
-现在 RLS 是 `using (true)`，拿到 anon key 就能读**所有**房间（名字、出发地、Venmo 用户名）。Privacy 页已如实写了这一点。要改成「必须带房间码才能读」，同时保证实时同步还能用（Realtime 的 RLS 不带自定义 header，要设计好，比如用 RPC / security definer 函数 + 按 code 订阅）。
+### B. 安全：Supabase 读权限全开（代码已改，等用户在 Supabase 跑迁移）
+原来 RLS 是 `using (true)`，拿到 anon key 就能读**所有**房间（名字、出发地、Venmo 用户名）。
+已改，分两步（零停机）：
+- `supabase/migration_002a_rpcs.sql`（只加不减）：必须带房间码的 security definer 函数（`get_room / create_room / update_room / add_person / update_person / remove_person / vote`）；触发器向 `room:<code>` 广播空的 `changed` 信号；`meet_rooms.updated_at`；全站每分钟最多新建 120 个房间的粗限流；注释掉的 pg_cron 90 天清理。跑完旧前端照常可用。
+- `supabase/migration_002b_lockdown.sql`（只减）：收回表权限、删开放策略、移出 realtime publication。新前端上线并验证后再跑。
+`js/store.js` 已改为调用这些 RPC + Broadcast。顺序：002a → 部署新前端 → 两台设备验证 → 002b。步骤、curl 验证、每步回滚见 `supabase/LOCKDOWN_STEPS.md`。
+剩余风险：6 位房间码（约 8.9 亿种）可被暴力猜测，RPC 没有按人限流（只有全站建房上限）。
 
 ### C. 真机测试（需要用户配合）
 - 两部手机同时进一个房间，测实时同步（从未在两台真机上验证过）
@@ -77,4 +82,4 @@
 1. `git clone` pintu-nyc，`node tests/run.js`，用 Playwright 打开线上站走一遍（建房间 → 加 3 个人如 Myrtle-Wyckoff / 72 St / Astoria-Ditmars Blvd → Find meetup spots → Meet here → Pick food → 切几个分类 → Night out）。
 2. 向用户要 Vercel 构建报错的那一行（或请他把 Vercel 项目的 Build & Output Settings 截图），修好 `api/` 构建问题。
 3. 等用户把 `GOOGLE_PLACES_KEY` 填进 Vercel，上线 Google 照片并线上验收。
-4. 修 Supabase 读权限（B）。
+4. 让用户按 `supabase/LOCKDOWN_STEPS.md` 跑 002a → 部署 → 两台设备实测 → 跑 002b（B）。

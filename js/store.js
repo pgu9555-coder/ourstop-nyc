@@ -13,8 +13,6 @@
   'use strict';
 
   var ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  // Prefixed so they can share a Supabase project with other apps' tables.
-  var T = { rooms: 'meet_rooms', people: 'meet_people', votes: 'meet_votes' };
 
   function newCode() {
     var bytes = new Uint8Array(6), s = '';
@@ -31,60 +29,75 @@
   }
 
   // ---------------------------------------------------------------- cloud
+  // The tables are not readable with the anon key (see
+  // supabase/migration_002b_lockdown.sql; RPCs in migration_002a_rpcs.sql). Every read and write goes through a
+  // SECURITY DEFINER function that needs the room code. Live sync: the
+  // database broadcasts an empty "changed" signal on topic room:<code>; we
+  // then reload with get_room.
   function CloudStore(url, key) {
     this.mode = 'cloud';
     this.db = root.supabase.createClient(url, key, { auth: { persistSession: false } });
+    this._personRoom = {};   // person id -> room code, filled by load/addPerson
   }
   CloudStore.prototype._check = function (res) {
     if (res.error) throw new Error(res.error.message);
     return res.data;
   };
+  CloudStore.prototype._rpc = async function (fn, args) {
+    return this._check(await this.db.rpc(fn, args));
+  };
+  // updatePerson/removePerson only get an id; the RPCs also need the code.
+  CloudStore.prototype._codeOf = function (id) {
+    var code = this._personRoom[id];
+    if (!code) throw new Error('Person not found. Reload the room and try again.');
+    return code;
+  };
   CloudStore.prototype.createRoom = async function (name) {
     for (var attempt = 0; attempt < 5; attempt++) {
       var code = newCode();
-      var res = await this.db.from(T.rooms).insert({ code: code, name: name });
+      var res = await this.db.rpc('create_room', { p_code: code, p_name: name });
       if (!res.error) return code;
       if (res.error.code !== '23505') throw new Error(res.error.message); // 23505 = taken
     }
     throw new Error('Could not create a room code, please try again.');
   };
   CloudStore.prototype.load = async function (code) {
-    var r = await Promise.all([
-      this.db.from(T.rooms).select('*').eq('code', code).maybeSingle(),
-      this.db.from(T.people).select('*').eq('room_code', code).order('created_at'),
-      this.db.from(T.votes).select('*').eq('room_code', code),
-    ]);
-    var room = this._check(r[0]);
-    if (!room) return null;
-    return { room: room, people: this._check(r[1]), votes: this._check(r[2]) };
+    var d = await this._rpc('get_room', { p_code: code });
+    if (!d || !d.room) return null;
+    var map = this._personRoom;
+    (d.people || []).forEach(function (p) { map[p.id] = code; });
+    return { room: d.room, people: d.people || [], votes: d.votes || [] };
   };
   CloudStore.prototype.addPerson = async function (code, p) {
-    var row = { id: uuid(), room_code: code, name: p.name, origin: p.origin || null, venmo: p.venmo || null };
-    this._check(await this.db.from(T.people).insert(row));
+    var row = await this._rpc('add_person', {
+      p_code: code, p_id: uuid(), p_name: p.name, p_origin: p.origin || null, p_venmo: p.venmo || null,
+    });
+    this._personRoom[row.id] = code;
     return row;
   };
   CloudStore.prototype.updatePerson = async function (id, patch) {
-    this._check(await this.db.from(T.people).update(patch).eq('id', id));
+    await this._rpc('update_person', { p_code: this._codeOf(id), p_id: id, p_patch: patch });
   };
   CloudStore.prototype.removePerson = async function (id) {
-    this._check(await this.db.from(T.people).delete().eq('id', id));
+    await this._rpc('remove_person', { p_code: this._codeOf(id), p_id: id });
+    delete this._personRoom[id];
   };
   CloudStore.prototype.updateRoom = async function (code, patch) {
-    this._check(await this.db.from(T.rooms).update(patch).eq('code', code));
+    await this._rpc('update_room', { p_code: code, p_patch: patch });
   };
   CloudStore.prototype.vote = async function (code, personId, venue, vote) {
-    this._check(await this.db.from(T.votes).upsert(
-      { room_code: code, person_id: personId, venue_id: venue.id, venue: venue, vote: vote },
-      { onConflict: 'person_id,venue_id' }));
+    await this._rpc('vote', {
+      p_code: code, p_person_id: personId, p_venue_id: venue.id, p_venue: venue, p_vote: vote,
+    });
   };
   CloudStore.prototype.subscribe = function (code, onChange) {
-    var ch = this.db.channel('room-' + code);
-    ['rooms', 'people', 'votes'].forEach(function (kind) {
-      ch.on('postgres_changes',
-        { event: '*', schema: 'public', table: T[kind], filter: (kind === 'rooms' ? 'code' : 'room_code') + '=eq.' + code },
-        function () { onChange(); });
+    var ch = this.db.channel('room:' + code);
+    var joined = false;
+    ch.on('broadcast', { event: 'changed' }, function () { onChange(); });
+    ch.subscribe(function (status) {
+      // After a reconnect, catch up on anything sent while we were away.
+      if (status === 'SUBSCRIBED') { if (joined) onChange(); joined = true; }
     });
-    ch.subscribe();
     var db = this.db;
     return function () { db.removeChannel(ch); };
   };
