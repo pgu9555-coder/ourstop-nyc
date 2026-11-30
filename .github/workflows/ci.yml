@@ -1,0 +1,35 @@
+# Unit tests + a Chromium smoke run (production CSP, demo flow, local-mode
+# meetup) on every pull request and every push to main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Unit tests
+        run: npm test
+      - name: Build (dist/ + versioned sw.js)
+        run: node scripts/build-dist.cjs
+      - name: Install Playwright + Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.49.1
+          npx playwright@1.49.1 install --with-deps chromium
+      - name: Smoke test
+        run: npm run smoke

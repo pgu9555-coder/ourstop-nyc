@@ -5,6 +5,8 @@
   "description": "The fair place to meet in NYC: subway-fair meetup stops, group place voting, NYC bill split.",
   "scripts": {
     "test": "node tests/run.js",
+    "smoke": "node tests/smoke.cjs",
+    "serve": "node scripts/serve-csp.cjs",
     "vercel-build": "node scripts/build-dist.cjs"
   }
 }

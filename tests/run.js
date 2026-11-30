@@ -685,6 +685,26 @@ test('tripStatus: entries saved before summaries existed', () => {
   assert.deepStrictEqual(Split.tripStatus(null, 'ledger'), { pill: '', tone: 'grey', sub: 'Trip ledger' });
 });
 
+// --- data freshness + offline shell ---------------------------------------------
+test('subway.json GTFS is valid for 30+ more days (monthly workflow refreshes it)', () => {
+  const m = /^(\d{4})(\d{2})(\d{2})$/.exec(data.validTo);
+  assert(m, 'validTo should be YYYYMMDD, got ' + data.validTo);
+  const days = (Date.UTC(+m[1], +m[2] - 1, +m[3]) - Date.now()) / 864e5;
+  assert(days > 30, `MTA GTFS ends ${data.validTo} (${Math.round(days)} days): run scripts/build_subway.py`);
+});
+test('subway.json still has 496 stations', () => assert.strictEqual(data.stations.length, 496));
+test('sw.js precaches every same-origin file index.html loads', () => {
+  const fs = require('fs');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  const shell = JSON.parse(/const SHELL = (\[[\s\S]*?\n\]);/.exec(sw)[1].replace(/'/g, '"').replace(/,\s*\]$/, ']'));
+  const refs = [...html.matchAll(/(?:src|href)="([^"#:]+)"/g)].map((r) => r[1]).filter((u) => /^(js|css|vendor)\//.test(u));
+  assert(refs.length > 5, 'found ' + refs.length + ' local scripts/styles');
+  const missing = refs.filter((u) => !shell.includes(u));
+  assert.deepStrictEqual(missing, [], 'add to SHELL in sw.js');
+  for (const f of shell) if (f !== './') assert(fs.existsSync(path.join(__dirname, '..', f)), 'SHELL file missing: ' + f);
+});
+
 // Sync tests above; async ones (store round-trips) run last, then the verdict.
 (async () => {
   for (const [name, fn] of asyncTests) {

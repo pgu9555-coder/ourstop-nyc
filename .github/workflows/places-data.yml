@@ -1,4 +1,6 @@
-# Rebuilds the restaurant data the food deck reads (data/places/*.json):
+# Rebuilds the subway graph (data/subway.json, from the MTA GTFS feed, so its
+# validTo never lapses; tests/run.js fails once it is within 30 days) and the
+# restaurant data the food deck reads (data/places/*.json):
 # NYC health inspection places + hours/websites from OpenStreetMap + each
 # place's own share photo. Needs open internet, so it runs here.
 #
@@ -16,6 +18,7 @@ on:
   push:
     branches: [main]
     paths:
+      - scripts/build_subway.py
       - scripts/build_places.py
       - scripts/build_extras.py
       - scripts/build_fun.py
@@ -45,6 +48,11 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
+      - name: Subway graph from the MTA GTFS feed
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/gtfs_subway.zip" https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip
+          unzip -qo "$RUNNER_TEMP/gtfs_subway.zip" -d "$RUNNER_TEMP/gtfs"
+          python3 scripts/build_subway.py "$RUNNER_TEMP/gtfs" data/subway.json
       - name: Places from NYC health inspections
         run: python3 scripts/build_places.py data/subway.json data/places
       - name: Hours, websites and photos
@@ -60,7 +68,7 @@ jobs:
         run: |
           git config user.name "pintu-data-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/places data/fun data/meta.json data/chains.json
+          git add data/subway.json data/places data/fun data/meta.json data/chains.json
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git commit -m "Refresh places data: $(cat extras-stats.json) $(cat fun-stats.json)"
           # Code may have been pushed while this ran; data files are only written here.
