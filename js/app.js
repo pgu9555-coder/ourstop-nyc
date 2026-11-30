@@ -1325,7 +1325,7 @@
     var h = $('#planTitle');
     if (h) h.focus();
     announce('Plan locked: ' + v.name);
-    try { await store.updateRoom(S.code, { meet: next }); toast('Locked in ' + v.name); }
+    try { await storeFor(S.code).updateRoom(S.code, { meet: next }); toast('Locked in ' + v.name); }
     catch (err) { fail(err); refresh(); }
   }
   async function unlockPlan() {
@@ -1338,7 +1338,7 @@
     render();
     var h = $app.querySelector('main h1');
     if (h) { h.tabIndex = -1; h.focus(); }
-    try { await store.updateRoom(S.code, { meet: next }); toast('Plan unlocked — pick another place'); }
+    try { await storeFor(S.code).updateRoom(S.code, { meet: next }); toast('Plan unlocked — pick another place'); }
     catch (err) { fail(err); refresh(); }
   }
   async function sharePlan() {
@@ -1401,7 +1401,7 @@
     S.pickId = e.venueId;   // the card comes back on top
     render();
     toast('Undid ' + (e.vote > 0 ? 'Like' : 'Pass') + ' on ' + e.name);
-    try { await store.unvote(e.code, e.me, e.venueId); } catch (err) { fail(err); refresh(); }
+    try { await storeFor(e.code).unvote(e.code, e.me, e.venueId); } catch (err) { fail(err); refresh(); }
   }
   function isClosedAt(v, t) { return window.PintuHours.isOpenAt(v.hours, t.dow, t.min) === false; }
   function isOpenKnown(v, t) { return window.PintuHours.isOpenAt(v.hours, t.dow, t.min) === true; }
