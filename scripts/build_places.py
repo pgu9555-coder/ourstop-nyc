@@ -52,7 +52,8 @@ GROUPS = {
     "asianfusion": ["Asian/Asian Fusion"],
     "pizza": ["Pizza", "Italian"],
     "american": ["American", "New American", "Hamburgers", "Chicken", "Barbecue", "Steakhouse", "Soul Food",
-                 "Hotdogs", "Hotdogs/Pretzels", "Californian", "Southwestern", "Cajun", "Creole", "Creole/Cajun"],
+                 "Hotdogs", "Hotdogs/Pretzels", "Californian", "Southwestern", "Cajun", "Creole", "Creole/Cajun",
+                 "Sandwiches"],
     "latin": ["Mexican", "Tex-Mex", "Latin American", "Caribbean", "Peruvian", "Brazilian", "Spanish", "Chilean",
               "Chimichurri"],
     "mideast": ["Middle Eastern", "Mediterranean", "Greek", "Turkish", "Lebanese", "Moroccan", "Egyptian", "Iranian",
@@ -63,10 +64,29 @@ GROUPS = {
     "seafood": ["Seafood"],
     "healthy": ["Salads", "Vegan", "Vegetarian", "Hawaiian", "Polynesian", "Juice, Smoothies, Fruit Salads",
                 "Soups/Salads/Sandwiches", "Sandwiches/Salads/Mixed Buffet", "Soups"],
-    "cafe": ["Coffee/Tea", "Bagels/Pretzels", "Sandwiches", "Pancakes/Waffles"],
+    "cafe": ["Coffee/Tea", "Bagels/Pretzels", "Pancakes/Waffles"],
     "dessert": ["Bakery Products/Desserts", "Frozen Desserts", "Donuts", "Nuts/Confectionary"],
 }
 GROUP_OF = {c: g for g, cs in GROUPS.items() for c in cs}  # anything else -> "other"
+# A few names say what a place is better than its DOHMH cuisine does
+# ("Osteria Figa" filed as Seafood, a bagel shop filed as Bakery/Desserts).
+# Checked first, in order. Keep in sync with NAME_RULES in js/places.js (tests compare them).
+NAME_RULES = [
+    (re.compile(r"\b(osteria|trattoria|ristorante|pizzeria|enoteca)\b", re.I), "pizza"),
+    (re.compile(r"\bbagels?\b", re.I), "cafe"),
+    (re.compile(r"\b(sushi|ramen|izakaya|omakase)\b", re.I), "japanese"),
+    (re.compile(r"\btaqueria\b", re.I), "latin"),
+    (re.compile(r"\bdim sum\b", re.I), "chinese"),
+]
+
+
+def group_of(cuisine, name=""):
+    """Food group for a DOHMH row: name rules first, then the cuisine; else "other"."""
+    for rx, g in NAME_RULES:
+        if rx.search(name or ""):
+            return g
+    return GROUP_OF.get(cuisine, "other")
+
 SKIP_NAME = re.compile(r"\b(starbucks|dunkin|mcdonald|subway|burger king|wendy'?s|popeyes|kfc|kentucky fried|"
                        r"domino'?s|papa john|pizza hut|taco bell|white castle|7-eleven|duane reade|cvs|"
                        r"theat(er|re)|cinema|stadium|regal|amc|hospital|school|university|college|"
@@ -235,7 +255,7 @@ def main(argv):
         # Korean or Dessert still gives a full deck at a busy stop.
         kept, per = [], {}
         for p in near:
-            g = GROUP_OF.get(p[2], "other")
+            g = group_of(p[2], p[1])
             if per.get(g, 0) < (PER_GROUP if g != "other" else PER_GROUP // 2):
                 per[g] = per.get(g, 0) + 1
                 kept.append(p)

@@ -88,7 +88,7 @@
       return { id: 'n' + r[0], name: r[1], kind: 'restaurant', cuisine: r[2], address: r[3], grade: r[4],
         lat: r[5], lon: r[6], meters: r[7], src: 'nyc',
         // Added by build_extras.py from OpenStreetMap and the place's own website.
-        hours: r[8] || '', website: safeUrl(r[9]), image: r[10] || '', book: safeUrl(r[11]), group: groupOf(r[2]) };
+        hours: r[8] || '', website: safeUrl(r[9]), image: r[10] || '', book: safeUrl(r[11]), group: groupOf(r[2], '', r[1]) };
     });
     // The city sometimes has two inspection records for one place; show it once.
     var seenName = {};
@@ -179,7 +179,7 @@
             website: safeUrl(t.website || t['contact:website']),
             lat: vlat, lon: vlon,
             meters: Math.round(root.PintuSubway.haversineM(lat, lon, vlat, vlon)),
-            group: groupOf(t.cuisine || '', t.amenity),
+            group: groupOf(t.cuisine || '', t.amenity, t.name),
           };
         }).filter(function (v) { return v.name && v.lat; })
           .sort(function (a, b) { return a.meters - b.meters; });
@@ -214,7 +214,7 @@
     sea: ['Thai', 'Southeast Asian', 'Filipino', 'Indonesian'], asianfusion: ['Asian/Asian Fusion'],
     pizza: ['Pizza', 'Italian'],
     american: ['American', 'New American', 'Hamburgers', 'Chicken', 'Barbecue', 'Steakhouse', 'Soul Food', 'Hotdogs',
-      'Hotdogs/Pretzels', 'Californian', 'Southwestern', 'Cajun', 'Creole', 'Creole/Cajun'],
+      'Hotdogs/Pretzels', 'Californian', 'Southwestern', 'Cajun', 'Creole', 'Creole/Cajun', 'Sandwiches'],
     latin: ['Mexican', 'Tex-Mex', 'Latin American', 'Caribbean', 'Peruvian', 'Brazilian', 'Spanish', 'Chilean', 'Chimichurri'],
     mideast: ['Middle Eastern', 'Mediterranean', 'Greek', 'Turkish', 'Lebanese', 'Moroccan', 'Egyptian', 'Iranian', 'Afghan', 'Armenian'],
     indian: ['Indian', 'Bangladeshi', 'Pakistani'],
@@ -223,7 +223,7 @@
     seafood: ['Seafood'],
     healthy: ['Salads', 'Vegan', 'Vegetarian', 'Hawaiian', 'Polynesian', 'Juice, Smoothies, Fruit Salads',
       'Soups/Salads/Sandwiches', 'Sandwiches/Salads/Mixed Buffet', 'Soups'],
-    cafe: ['Coffee/Tea', 'Bagels/Pretzels', 'Sandwiches', 'Pancakes/Waffles'],
+    cafe: ['Coffee/Tea', 'Bagels/Pretzels', 'Pancakes/Waffles'],
     dessert: ['Bakery Products/Desserts', 'Frozen Desserts', 'Donuts', 'Nuts/Confectionary'],
   };
   var GROUP_OF = {};
@@ -238,7 +238,23 @@
     [/seafood|fish|oyster/i, 'seafood'], [/salad|vegan|vegetarian|poke|juice/i, 'healthy'],
     [/coffee|cafe|bagel|sandwich|brunch|breakfast/i, 'cafe'], [/ice.?cream|dessert|bakery|donut|cake|gelato/i, 'dessert'],
   ];
-  function groupOf(cuisine, kind) {
+  // A few names say what a place is better than its DOHMH cuisine does
+  // ("Osteria Figa" filed as Seafood, a bagel shop filed as Bakery/Desserts).
+  // Checked first, in order. Same list as NAME_RULES in scripts/build_places.py.
+  var NAME_RULES = [
+    [/\b(osteria|trattoria|ristorante|pizzeria|enoteca)\b/i, 'pizza'],
+    [/\bbagels?\b/i, 'cafe'],
+    [/\b(sushi|ramen|izakaya|omakase)\b/i, 'japanese'],
+    [/\btaqueria\b/i, 'latin'],
+    [/\bdim sum\b/i, 'chinese'],
+  ];
+  function nameGroup(name) {
+    for (var i = 0; i < NAME_RULES.length; i++) if (NAME_RULES[i][0].test(name || '')) return NAME_RULES[i][1];
+    return '';
+  }
+  function groupOf(cuisine, kind, name) {
+    var byName = nameGroup(name);
+    if (byName) return byName;
     if (GROUP_OF[cuisine]) return GROUP_OF[cuisine];
     if (kind === 'cafe') return 'cafe';
     if (kind === 'ice_cream') return 'dessert';
@@ -283,6 +299,6 @@
   }
 
   root.PintuPlaces = { geocode: geocode, venues: venues, googleMapsLink: googleMapsLink, safeUrl: safeUrl, KINDS: KINDS,
-    GROUPS: GROUPS, SUB_LABEL: SUB_LABEL, NOT_MEALS: NOT_MEALS, GROUP_OF: GROUP_OF, groupOf: groupOf, topGroup: topGroup,
+    GROUPS: GROUPS, SUB_LABEL: SUB_LABEL, NOT_MEALS: NOT_MEALS, GROUP_OF: GROUP_OF, groupOf: groupOf, nameGroup: nameGroup, topGroup: topGroup,
     dataUpdatedHTML: dataUpdatedHTML, chainKey: chainKey, orderVenues: orderVenues };
 })(window);

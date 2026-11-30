@@ -264,6 +264,44 @@ test('build_places.py and places.js agree on the food groups', () => {
   const grab = (src, start, end) => src.slice(src.indexOf(start), src.indexOf(end, src.indexOf(start)));
   const names = (block) => (block.match(/["']([A-Z][^"']+)["']/g) || []).map((x) => x.slice(1, -1)).sort();
   assert.deepStrictEqual(names(grab(js, 'var GROUP_CUISINES', '};')), names(grab(py, 'GROUPS = {', '\n}')));
+  // ...and put each cuisine in the same group.
+  const perGroup = (block, re) => Object.fromEntries([...block.matchAll(re)].map((m) => [m[1], names(m[2])]));
+  assert.deepStrictEqual(perGroup(grab(js, 'var GROUP_CUISINES', '};'), /(\w+): \[([^\]]+)\]/g),
+    perGroup(grab(py, 'GROUPS = {', '\n}'), /"(\w+)": \[([^\]]+)\]/g));
+});
+test('build_places.py and places.js agree on the name rules (NAME_RULES / group_of)', () => {
+  const fs = require('fs'), vm = require('vm');
+  const py = fs.readFileSync(path.join(__dirname, '../scripts/build_places.py'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '../js/places.js'), 'utf8');
+  const grab = (src, start) => src.slice(src.indexOf(start), src.indexOf(']\n', src.indexOf(start) + start.length));
+  const pyRules = [...grab(py, 'NAME_RULES = [').matchAll(/r"([^"]+)", re\.I\), "(\w+)"/g)].map((m) => [m[1], m[2]]);
+  const jsRules = [...grab(js, 'var NAME_RULES = [').matchAll(/\[\/(.+?)\/i, '(\w+)'\]/g)].map((m) => [m[1], m[2]]);
+  assert(pyRules.length >= 5, 'parsed ' + pyRules.length + ' python rules');
+  assert.deepStrictEqual(jsRules, pyRules);
+  const ctx = { window: { PintuSubway: {} } }; ctx.window.window = ctx.window;
+  vm.runInNewContext(js, ctx.window);
+  const P = ctx.window.PintuPlaces;
+  // [name, DOHMH cuisine, expected group]
+  const samples = [
+    ['Tompkins Square Bagels', 'Bakery Products/Desserts', 'cafe'], ['Osteria Figa', 'Seafood', 'pizza'],
+    ['Trattoria Trecolori', 'Italian', 'pizza'], ["Joe's Pizzeria", 'American', 'pizza'],
+    ['Sushi Nakazawa', 'Seafood', 'japanese'], ['Ippudo Ramen', 'Asian/Asian Fusion', 'japanese'],
+    ['Taqueria Ramirez', 'American', 'latin'], ['Nom Wah Dim Sum', 'Bakery Products/Desserts', 'chinese'],
+    ['Russ & Daughters', 'Jewish/Kosher', 'other'], ['Bagelsmith', 'Bagels/Pretzels', 'cafe'],
+    ['Katz Deli', 'Sandwiches', 'american'], ['Magnolia Bakery', 'Bakery Products/Desserts', 'dessert'],
+    ['Le Bernardin', 'Seafood', 'seafood'], ['Sushiya', 'Japanese', 'japanese'],
+  ];
+  for (const [n, c, g] of samples) assert.strictEqual(P.groupOf(c, '', n), g, n);
+  // Run Python's group_of on the same samples when python3 is on this machine (it is in CI).
+  let out = null;
+  try {
+    const src = 'import importlib.util,json,sys\n' +
+      's=importlib.util.spec_from_file_location("bp",sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m)\n' +
+      'print(json.dumps([m.group_of(c,n) for n,c in json.loads(sys.argv[2])]))';
+    out = require('child_process').execFileSync('python3', ['-c', src, path.join(__dirname, '../scripts/build_places.py'),
+      JSON.stringify(samples.map((x) => [x[0], x[1]]))], { encoding: 'utf8', env: Object.assign({}, process.env, { PYTHONDONTWRITEBYTECODE: '1' }) });
+  } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  if (out) assert.deepStrictEqual(JSON.parse(out), samples.map((x) => x[2]));
 });
 
 test('night-out files, when built, have sane rows', () => {
