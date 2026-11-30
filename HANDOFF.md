@@ -59,7 +59,7 @@
 ### D. 上 Product Hunt 前的打磨
 - Contact 页没有邮箱（`config.js` 的 `CONTACT_EMAIL` 为空；**不要擅自用用户的个人邮箱**，要问）
 - 自定义域名（现在是 vercel.app）
-- 页面标题还叫「Food blind box」，现在里面也有娱乐，用户可能想改名（如「Blind box」「Pick a spot」），**问用户**
+- 页面标题已从「Food blind box」改名为「Pick a spot」（路由 `/food` 与 CSS 类名不变）
 - 分享预览图、App 图标已在 PR #1 做了
 
 ## 5. 用户的偏好和规矩（务必遵守）

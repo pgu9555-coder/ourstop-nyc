@@ -33,11 +33,11 @@ Each screen is a hash route in `js/app.js`. Back chevrons go to the parent route
 
 | Route | Screen | What it does |
 |---|---|---|
-| `#/` | Home | Join a room by code (saves your name), quick tools, Privacy / Terms / Contact links, Backup & restore |
+| `#/` | Home | Hero with Start a meetup, quick tools, join a room by code (saves your name), Backup & restore, Privacy / Terms / Contact in the footer |
 | `#/meet` | Find the middle | Create a meetup room, or join one by code |
 | `#/r/CODE` | Where everyone's coming from | Leaving now or a date and time; each person's starting point (search or Locate); add a friend |
 | `#/r/CODE/spots` | Meetup spots | Map and the top three stops ranked by the longest trip; Meet here, then Pick food |
-| `#/r/CODE/food` | Food blind box | Swipe or tap on nearby places (pass, random pick, like); filters for open-then and top cuisines; group picks |
+| `#/r/CODE/food` | Pick a spot | Swipe or tap on nearby places (pass, random pick, like); filters for open-then and top cuisines; group picks |
 | `#/r/CODE/room` | Room code | Copy invite link or Share; who has given a starting point; a match banner when everyone likes a place |
 | `#/ledger` | Start a trip ledger | Trip name and your name, then a new room |
 | `#/r/CODE/ledger` | Trip ledger | People (names, Venmo handles), Expenses (add or edit, split among, optional NYC tax + tip), Settle up (balances, copy summary); Venmo links and Paid toggles |
