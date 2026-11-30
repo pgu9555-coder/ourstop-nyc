@@ -2,7 +2,7 @@
  * Hash routes (one screen each, see design/v1):
  *   #/                 Home                 #/meet            Create or join a meetup room
  *   #/r/CODE           Where everyone starts #/r/CODE/spots  Meetup spots (ranked stops)
- *   #/r/CODE/food      Food blind box        #/r/CODE/room   Room code and members
+ *   #/r/CODE/food      Pick a spot           #/r/CODE/room   Room code and members
  *   #/r/CODE/ledger    Trip ledger           #/ledger        Start a ledger
  *   #/spin             Who pays · Spinner    #/trips         My trips
  *   #/privacy          Privacy               #/terms         Terms
@@ -226,28 +226,41 @@
   // ------------------------------------------------------------ home
   function renderHome() {
     document.title = 'Pintu — the fair place to meet in NYC';
-    show('<main class="screen has-tabs"><div class="content">' +
-      '<div class="home-head"><h1>Pintu</h1>' +
-        '<nav class="legal" aria-label="Pintu pages">' +
-          '<a href="#/privacy">Privacy</a><a href="#/terms">Terms</a><a href="#/contact">Contact</a>' +
-          '<button type="button" data-act="backup">Backup &amp; restore</button>' +
-        '</nav></div>' +
-      '<form class="panel join-card" id="joinForm">' +
-        '<div class="head"><span class="tile gold lg">' + icon('ticket') + '</span>' +
-          '<div><h2 class="heading-md">Join a room</h2>' +
-          '<p>Enter any meetup or ledger code to jump straight in.</p></div></div>' +
-        '<label class="field"><span class="sr">Your name</span>' +
-          '<input class="input" name="me" maxlength="40" placeholder="Your name" autocomplete="given-name" value="' + esc(savedName()) + '"></label>' +
-        '<div class="input-row"><label class="grow" style="display:block"><span class="sr">Room code</span>' +
-          '<input class="input code num" name="code" maxlength="6" placeholder="6-character room code" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>' +
-        '<button class="btn btn-primary" type="submit">Join</button></div>' +
-      '</form>' +
-      '<h3 class="section-label">Quick tools</h3>' +
-      toolCard('#/meet', 'blue', 'route', 'Fair meetup · Food blind box', 'The subway stop that\'s fair for everyone, then swipe for a place to eat') +
+    show('<main class="screen has-tabs"><div class="content home">' +
+      '<section class="hero" aria-labelledby="heroTitle">' +
+        '<p class="wordmark">Pintu</p>' +
+        '<h1 id="heroTitle" class="hero-title">The fair place to meet in NYC</h1>' +
+        '<p class="hero-sub">Drop where everyone\'s coming from. Pintu finds the subway stop where nobody\'s trip is long, then helps you pick a spot and split the bill.</p>' +
+        '<a class="btn btn-primary hero-cta" href="#/meet">Start a meetup' + icon('arrow', 'sm') + '</a>' +
+        '<ol class="hero-steps" aria-label="How it works">' +
+          heroStep('blue', 'route', 'Fair stop') + heroStep('coral', 'food', 'Pick a spot') + heroStep('pink', 'dollar', 'Split the bill') +
+        '</ol>' +
+      '</section>' +
+      '<h2 class="section-label">Quick tools</h2>' +
+      toolCard('#/meet', 'blue', 'route', 'Fair meetup · Pick a spot', 'The subway stop that\'s fair for everyone, then swipe for a place to eat') +
       toolCard('#/spin', 'coral', 'spin', 'Who pays · Spinner', 'Whose round is it? Spin and let fate decide') +
       toolCard('#/ledger', 'pink', 'dollar', 'Trip ledger', 'Everyone pays as you go — settle up in one tap') +
-      footerHTML() +
+      '<form class="panel join-card" id="joinForm" aria-labelledby="joinTitle">' +
+        '<div class="head"><span class="tile gold">' + icon('ticket') + '</span>' +
+          '<div><h2 class="heading-sm" id="joinTitle">Have a room code?</h2>' +
+          '<p>Join a meetup or ledger a friend shared.</p></div></div>' +
+        '<div class="join-fields">' +
+          '<label class="grow"><span class="sr">Your name</span>' +
+            '<input class="input" name="me" maxlength="40" placeholder="Your name" autocomplete="given-name" value="' + esc(savedName()) + '"></label>' +
+          '<div class="input-row grow"><label class="grow" style="display:block"><span class="sr">Room code</span>' +
+            '<input class="input code num" name="code" maxlength="6" placeholder="Room code" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>' +
+          '<button class="btn btn-outline" type="submit">Join</button></div>' +
+        '</div>' +
+      '</form>' +
+      '<div class="home-backup"><button type="button" class="btn btn-ghost" data-act="backup">Backup &amp; restore</button>' +
+        '<span class="caption">Move your trips to another phone.</span></div>' +
+      '<div class="home-foot"><nav class="legal" aria-label="Pintu pages">' +
+        '<a href="#/privacy">Privacy</a><a href="#/terms">Terms</a><a href="#/contact">Contact</a>' +
+      '</nav>' + footerHTML() + '</div>' +
       '</div>' + tabbar('home') + '</main>');
+  }
+  function heroStep(tone, ico, label) {
+    return '<li><span class="tile ' + tone + ' sm">' + icon(ico) + '</span><span>' + esc(label) + '</span></li>';
   }
   function toolCard(href, tone, ico, title, sub) {
     return '<a class="card-link tool-card" href="' + href + '">' +
@@ -777,7 +790,7 @@
         }).join('') + '</div>' +
         (chosen
           ? '<div class="option-actions"><span class="meeting-here">' + icon('check', 'sm') + 'Meeting here</span>' +
-            '<a class="btn btn-primary btn-pick" href="#/r/' + esc(S.code) + '/food">Pick food</a></div>'
+            '<a class="btn btn-primary btn-pick" href="#/r/' + esc(S.code) + '/food">Pick a spot</a></div>'
           : '<button class="btn btn-outline btn-block" type="button" data-act="meet" data-station="' + o.station + '">Meet here</button>') +
         '</article>';
     });
@@ -812,7 +825,7 @@
     S.map = map;
   }
 
-  // ------------------------------------------------------------ 3 food (blind box)
+  // ------------------------------------------------------------ 3 food (pick a spot)
   var RESERVABLE = { restaurant: true, bar: true, pub: true, cafe: true };
   var SWIPE_PX = 100, FLICK_PX_PER_MS = 0.5, THROW_MS = 200, SPRING_MS = 260;
 
@@ -1038,7 +1051,7 @@
 
   function renderFood() {
     var meet = S.data.room.meet, t = hangoutTime();
-    var head = topbar('Food blind box', roomHeaderBack('/spots'), '<span class="slot" id="foodCount"></span>');
+    var head = topbar('Pick a spot', roomHeaderBack('/spots'), '<span class="slot" id="foodCount"></span>');
     if (!meet) {
       return show('<main class="screen">' + head + '<div class="content"><div class="panel"><div class="empty">Choose where to meet first, then everyone swipes on places nearby.</div>' +
         '<a class="btn btn-outline btn-block" href="#/r/' + esc(S.code) + '/spots">Pick a meetup spot</a></div></div></main>');
