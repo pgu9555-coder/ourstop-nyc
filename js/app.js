@@ -334,7 +334,9 @@
           '<b>Nearby places:</b> come from NYC health inspection data, with hours and websites from OpenStreetMap, built into Pintu, so nothing is sent. Only if that is missing for a stop does Pintu ask OpenStreetMap\'s Overpass service, sending the stop\'s location, not yours.',
           '<b>Map tiles:</b> from OpenStreetMap\'s tile servers, or Esri\'s if OpenStreetMap can\'t be reached. They see which map area you view.',
           '<b>Font:</b> IBM Plex Sans, from Google Fonts.',
-          '<b>Place photos:</b> some cards show the photo a restaurant publishes on its own website; others show a photo from Google Maps, looked up by Pintu\'s server from the place\'s name and location (nothing about you is sent). Your phone loads the picture from that website or from Google, which can see your IP address.',
+          (googlePhotosOn()
+            ? '<b>Place photos:</b> some cards show the photo a restaurant publishes on its own website; others show a photo from Google Maps, looked up by Pintu\'s server from the place\'s name and location (nothing about you is sent). Your phone loads the picture from that website or from Google, which can see your IP address.'
+            : '<b>Place photos:</b> cards show the photo a restaurant publishes on its own website (or on OpenStreetMap / Wikimedia). Your phone loads the picture from that site, which can see your IP address. Places without a photo show a drawing instead.'),
           '<b>Links:</b> booking sites, restaurant websites, Google Maps and Venmo open only when you tap them. Venmo links include the room name as the payment note. Those sites have their own privacy policies.',
         ])) +
       infoCard('Ads, analytics and cookies',
