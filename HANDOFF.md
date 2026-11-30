@@ -51,6 +51,11 @@
 - 名字关键词覆盖错误的 DOHMH 分类（osteria→意大利、bagel→Café、sushi→日本…）；sandwich 算正餐
 - 照片现约 2,575 张（上次自动刷新后）；月度任务 Overpass 挂了会沿用上月数据并开 issue，不再整个失败；`data/meta.json` 写数据日期
 - robots.txt、sitemap.xml、canonical、twitter 卡
+- DOHMH 斜杠合并店名清理（392 行，如「Seahorse / Living Room / …」→「Seahorse」），月度构建同样处理
+- 桌面端（≥1024px）两栏落地页 + CSS 手机框；手机布局不变
+- service worker（`sw.js`，build-dist 按提交写版本号，有「Update available」条）：断网也能开行程/转盘/隐私/demo
+- CI：`.github/workflows/ci.yml` 跑 `npm test` + `npm run smoke`（Playwright 冒烟：demo 全流程 + 本地建房）；月度任务加了 GTFS 刷新，测试会在时刻表到期前 30 天报警
+- 旧房间升级后不会重放旧 match；两人同时 Go here 不会互相覆盖；后加入者在计划卡上有「Add where you're coming from」
 
 ## 4. 还没做完 / 等用户的（按顺序）
 
@@ -76,8 +81,8 @@
 
 ### E. 工程债
 - 账本仍是读-改-写（已有三方合并），真正的修法是锁定分支里的 RPC
-- 没有 service worker；`build_subway.py` 不在月度任务里（GTFS 到 2027-05-15）
-- `tests/run.js` 不跑 Playwright；可以加一个 PR 冒烟测试
+- service worker 的更新条和离线行为没在真机（尤其 iOS Safari）验过
+- 数据里还有零星错配（如 Third Kingdom 的订位链接指向 Avant Garden）
 
 ## 5. 用户的偏好和规矩（务必遵守）
 
