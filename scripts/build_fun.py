@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build nyc/data/fun/<station id>.json: things to do near each stop after dinner.
+"""Build data/fun/<station id>.json: things to do near each stop after dinner.
 
 Source: OpenStreetMap (Overpass) - bars, karaoke, bowling, billiards,
 arcades, escape rooms, mini golf, comedy clubs, live music and cinemas -
@@ -17,7 +17,7 @@ WARNING is logged and the script exits 0 with "stale": true in its stats
 skips the network to test that.
 
 Usage:
-    python3 nyc/scripts/build_fun.py [--offline] nyc/data/subway.json nyc/data/fun
+    python3 scripts/build_fun.py [--offline] data/subway.json data/fun
 """
 import concurrent.futures as cf
 import datetime

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add opening hours, websites, booking links and photos to nyc/data/places.
+"""Add opening hours, websites, booking links and photos to data/places.
 
 Run after build_places.py. Needs open internet access (it reads
 OpenStreetMap and restaurant websites), so it normally runs in GitHub
@@ -27,7 +27,7 @@ output would carry no extras at all. --offline (or PINTU_OFFLINE=1) skips
 every network call, to test that fallback.
 
 Usage:
-    python3 nyc/scripts/build_extras.py [--offline] [--previous DIR] nyc/data/places
+    python3 scripts/build_extras.py [--offline] [--previous DIR] data/places
 """
 import concurrent.futures as cf
 import difflib

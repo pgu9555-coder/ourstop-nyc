@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build nyc/data/places/<station id>.json: the places to eat near each stop.
+"""Build data/places/<station id>.json: the places to eat near each stop.
 
 The food swipe screen reads these files from our own domain, so it never
 depends on a public OpenStreetMap Overpass server being up.
@@ -9,8 +9,8 @@ Source: NYC DOHMH Restaurant Inspection Results (NYC Open Data, dataset
 for "still open"; each keeps its most recent letter grade.
 
 Usage:
-    python3 nyc/scripts/build_places.py nyc/data/subway.json nyc/data/places
-    python3 nyc/scripts/build_places.py --chains-only nyc/data/places
+    python3 scripts/build_places.py data/subway.json data/places
+    python3 scripts/build_places.py --chains-only data/places
 
 Also writes data/chains.json (next to the places folder): a sorted list of
 chain_key() names found at CHAIN_MIN distinct addresses citywide. The app
