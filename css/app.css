@@ -608,6 +608,7 @@ dialog h3 { font-size: 18px; color: var(--green); }
 .trip-card .trip-status { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .trip-card .trip-status .pill { display: block; max-width: 48%; line-height: 24px; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
 .all-settled { text-align: center; padding: 14px; border-radius: var(--r-lg); background: var(--green-tint); color: var(--green-mid); font-weight: 700; font-size: 15px; margin-bottom: 10px; }
+.all-settled.compact { padding: 8px 12px; font-size: 14px; }
 .venmo-ask { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--r-lg); background: var(--pink-tint); margin-bottom: 10px; }
 .venmo-ask .heading-sm { color: var(--pink-ink); }
 .onboard-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--r-lg); background: var(--green-tint); margin-bottom: 10px; }

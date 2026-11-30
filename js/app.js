@@ -526,7 +526,7 @@
       '<h1 class="screen-title" style="text-align:center;font-size:19px">My trips</h1>' +
       '<div class="chip-row" role="group" aria-label="Filter trips">' + chip('all', 'All') + chip('meetups', 'Meetups') + chip('ledgers', 'Ledgers') + '</div>' +
       body +
-      '<p class="footer-note" style="margin-top:6px">Saved on this phone. Use Backup &amp; restore to move them.</p>' +
+      '<p class="footer-note" style="margin-top:6px">Saved on this phone. Use <a href="#/" data-act="backup">Backup &amp; restore</a> on the Home page to move them.</p>' +
       '</div>' + tabbar('trips') + '</main>');
     // Rows show the status saved last time at once, then catch up as each room loads
     // (someone else may have added an expense or matched a place since).
@@ -1111,7 +1111,7 @@
         (chosen
           ? '<div class="option-actions"><span class="meeting-here">' + icon('check', 'sm') + 'Meeting here</span>' +
             '<a class="btn btn-primary btn-pick" href="#/r/' + esc(S.code) + '/food">Pick a spot</a></div>' +
-            '<a class="split-link" href="' + ledgerHref() + '">' + icon('dollar', 'sm') + 'Split the bill</a>'
+            '<a class="split-link" data-act="match-split" href="' + ledgerHref() + '">' + icon('dollar', 'sm') + 'Split the bill</a>'
           : '<button class="btn btn-outline btn-block" type="button" data-act="meet" data-station="' + o.station + '">Meet here</button>') +
         '</article>';
     });
@@ -1305,7 +1305,7 @@
         '<div class="plan-links">' +
           (res ? '<a class="btn btn-sm btn-outline-quiet" href="' + esc(res.href) + '" target="_blank" rel="noopener">Reserve</a>' : '') +
           '<a class="btn btn-sm btn-outline-quiet" href="' + esc(directionsLink(plan)) + '" target="_blank" rel="noopener">Directions</a>' +
-          '<a class="btn btn-sm btn-outline-quiet" href="' + ledgerHref() + '">Split the bill</a>' +
+          '<a class="btn btn-sm btn-outline-quiet" data-act="match-split" href="' + ledgerHref() + '">Split the bill</a>' +
         '</div>' +
         '<button class="plan-change" type="button" data-act="unlock-plan">Change plan</button>' +
       '</div></section>';
@@ -1345,7 +1345,9 @@
     var plan = currentPlan();
     if (!plan) return;
     var w = planWhen();
-    var text = Plan.shareText(plan, { lead: w.lead, time: w.time }, S.data.room.meet.name, roomUrl(S.code) + '/room');
+    var demo = isDemo(S.code);   // a demo room lives only in this browser: a link would open nothing elsewhere
+    var text = Plan.shareText(plan, { lead: w.lead, time: w.time }, S.data.room.meet.name, demo ? null : roomUrl(S.code) + '/room');
+    if (demo) text += ' (demo room — start a real meetup to share a link)';
     if (navigator.share) {
       try { await navigator.share({ title: plan.name + ' · Pintu', text: text }); return; }
       catch (e) { if (e.name === 'AbortError') return; }
@@ -1362,7 +1364,7 @@
     // The deck is the "All" filter (meals; cafés and dessert are opt-in), same as the n / N counter.
     var deck = list ? list.filter(function (v) { return !Places.NOT_MEALS[Places.topGroup(v.group || Places.groupOf(v.cuisine, v.kind))]; }) : null;
     var prog = Plan.progress(people.map(function (p) { return p.id; }), S.data.votes, deck ? deck.map(function (v) { return v.id; }) : null);
-    return '<div class="vote-progress" role="group" aria-label="Who has swiped">' + people.map(function (p, i) {
+    return '<div class="vote-progress" role="group" aria-label="Who has swiped" tabindex="0">' + people.map(function (p, i) {
       var g = prog[p.id], mark, sr;
       if (g.state === 'done') { mark = '<span class="vp-s done" aria-hidden="true">✓</span>'; sr = 'finished'; }
       else if (g.state === 'progress') { mark = '<span class="vp-s num" aria-hidden="true">' + g.n + (g.N ? '/' + g.N : '') + '</span>'; sr = g.n + (g.N ? ' of ' + g.N : '') + ' places'; }
@@ -1731,7 +1733,10 @@
       (celebrate ? matchCelebrationHTML(celebrate) : ''));
     if (celebrate) {
       keepFocus = false;
-      if (!wasOpen) { var mc = $app.querySelector('.match-card'); if (mc) mc.focus({ preventScroll: true }); }
+      // Focus the dialog when it first appears, and again after a redraw while open if focus
+      // fell to <body> (the old nodes were replaced), or a store write re-render happened first.
+      var mc = $app.querySelector('.match-card'), fa = document.activeElement;
+      if (mc && (!wasOpen || !fa || fa === document.body || !mc.contains(fa))) mc.focus({ preventScroll: true });
     }
     fillGooglePhotos();
     // Redraws reset the scrollable chip rows; bring the selected chip back into view.
@@ -1834,7 +1839,7 @@
       '</section>' +
       (matches.length && !plan
         ? matchBannerHTML(matches[0], '#/r/' + esc(S.code) + '/food') +
-          '<a class="btn btn-outline btn-block" href="' + ledgerHref() + '">' + icon('dollar', 'sm') + 'Split the bill</a>'
+          '<a class="btn btn-outline btn-block" data-act="match-split" href="' + ledgerHref() + '">' + icon('dollar', 'sm') + 'Split the bill</a>'
         : '') +
       '<a class="btn btn-primary btn-lg btn-block" href="#/r/' + esc(S.code) + '/spots">Find meetup spots</a>' +
       '</div></main>';
@@ -2005,6 +2010,8 @@
       }).join('') : '<div class="empty">No expenses yet. Add one as you pay.</div>') + '</div>' +
       '<button class="add-dash" type="button" data-act="add-expense">+ Add expense</button>' +
       settlePanelHTML(r, people);
+      if (r.transfers.length && r.transfers.every(function (t) { return L.paid[t.from + '>' + t.to]; }))
+        body = '<div class="all-settled compact" role="status">All settled 🎉</div>' + body;
     } else {
       body = settleExtrasHTML(r, L) + '<div class="list-card">' + people.map(function (p, i) {
         var net = r.balances[p.id] || 0;
@@ -2472,8 +2479,14 @@
     },
     'toggle-paid': function (t) {
       var L = ledgerOf(S.data.room), paid = Object.assign({}, L.paid);
-      if (paid[t.dataset.key]) delete paid[t.dataset.key]; else paid[t.dataset.key] = true;
+      var marking = !paid[t.dataset.key];
+      if (marking) paid[t.dataset.key] = true; else delete paid[t.dataset.key];
+      // Marking the last open payment: show the Settle tab, where "All settled" lives.
+      var r = ledgerSettle().r;
+      var done = marking && r.transfers.length && r.transfers.every(function (x) { return paid[x.from + '>' + x.to]; });
+      if (done) S.ledgerTab = 'settle';
       saveLedger({ expenses: L.expenses, paid: paid });
+      if (done) toast('All settled 🎉');
     },
     'copy-summary': function () { copySummary(); },
     'backup': function () { openBackup(); },
@@ -2486,6 +2499,17 @@
   };
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && $app.querySelector('.match-overlay')) dismissMatch();
+    if (e.key === 'Tab') {   // keep Tab inside the match dialog while it is open
+      var card = $app.querySelector('.match-card');
+      if (card) {
+        var f = Array.prototype.slice.call(card.querySelectorAll('a[href], button:not([disabled])'));
+        if (f.length) {
+          var first = f[0], last = f[f.length - 1], a = document.activeElement;
+          if (e.shiftKey && (a === first || a === card || !card.contains(a))) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && (a === last || !card.contains(a))) { e.preventDefault(); first.focus(); }
+        }
+      }
+    }
     // Backspace or U takes back this device's last vote on the deck.
     if ((e.key === 'Backspace' || e.key === 'u' || e.key === 'U') && !e.altKey && !e.ctrlKey && !e.metaKey && S.route === 'food' && S.me) {
       var tg = e.target;
