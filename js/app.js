@@ -1162,6 +1162,11 @@
   // match that arrives with someone else's vote (refresh) shows up too. It is
   // marked seen as soon as it shows, and stays up until dismissed.
   function celebrationFor(matches) {
+    // Only celebrate on this device once I've liked the place myself: before that,
+    // "everyone else liked it" is a nudge (the card is already first in the deck),
+    // not a match I was part of.
+    var me = meFor(S.code);
+    matches = (matches || []).filter(function (m) { return me && m.yes && m.yes.indexOf(me) >= 0; });
     var c = S.celebrate;
     if (c && c.code === S.code && matches.some(function (m) { return m.id === c.id; })) {
       return matches.filter(function (m) { return m.id === c.id; })[0];
