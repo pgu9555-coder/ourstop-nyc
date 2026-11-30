@@ -631,3 +631,30 @@ dialog h3 { font-size: 18px; color: var(--green); }
 }
 
 /* No CSS filter on tiles: iOS Safari can paint filtered tile layers black. */
+
+/* ---------- match celebration (food page) ---------- */
+.match-overlay {
+  position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: rgba(10, 43, 38, 0.55); animation: match-fade 0.2s ease-out;
+}
+.match-card {
+  width: 100%; max-width: 358px; background: var(--card); border-radius: var(--r-xl); overflow: hidden;
+  box-shadow: 0 18px 48px rgba(10, 43, 38, 0.35); display: flex; flex-direction: column; outline: none;
+  animation: match-pop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.match-card .venue-art { height: 150px; }
+.match-body { padding: 16px 18px 10px; display: flex; flex-direction: column; gap: 4px; }
+.match-eyebrow { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--coral); }
+.match-eyebrow .icon { width: 16px; height: 16px; stroke: none; }
+.match-body h2 { margin: 2px 0 0; font-size: 22px; line-height: 1.2; color: var(--green); overflow-wrap: anywhere; }
+.match-sub { margin: 0 0 10px; font-size: 13.5px; color: var(--ink-soft); }
+.match-actions { display: flex; gap: 8px; }
+.match-actions .btn { flex: 1 1 0; min-width: 0; padding: 0 10px; }
+.match-actions .match-split { flex: 1.6 1 0; }
+.match-body .btn-ghost { margin-top: 4px; color: var(--ink-soft); font-weight: 600; }
+.group-picks + .match-banner, .match-banner + .group-picks, .match-banner + .empty { margin-top: 10px; }
+.split-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 13px; font-weight: 700; color: var(--green); text-decoration: none; }
+.split-link:hover { text-decoration: underline; }
+@keyframes match-fade { from { opacity: 0; } }
+@keyframes match-pop { from { transform: scale(0.92); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .match-overlay, .match-card { animation: none; } }

@@ -790,7 +790,8 @@
         }).join('') + '</div>' +
         (chosen
           ? '<div class="option-actions"><span class="meeting-here">' + icon('check', 'sm') + 'Meeting here</span>' +
-            '<a class="btn btn-primary btn-pick" href="#/r/' + esc(S.code) + '/food">Pick a spot</a></div>'
+            '<a class="btn btn-primary btn-pick" href="#/r/' + esc(S.code) + '/food">Pick a spot</a></div>' +
+            '<a class="split-link" href="' + ledgerHref() + '">' + icon('dollar', 'sm') + 'Split the bill</a>'
           : '<button class="btn btn-outline btn-block" type="button" data-act="meet" data-station="' + o.station + '">Meet here</button>') +
         '</article>';
     });
@@ -840,10 +841,81 @@
     var tally = {};
     (S.data.votes || []).forEach(function (v) {
       if (personIndex(v.person_id) < 0) return;
-      var t = tally[v.venue_id] || (tally[v.venue_id] = { venue: v.venue, yes: [], no: [] });
+      var t = tally[v.venue_id] || (tally[v.venue_id] = { id: v.venue_id, venue: v.venue, yes: [], no: [] });
       (v.vote > 0 ? t.yes : t.no).push(v.person_id);
     });
     return tally;
+  }
+  // A match: with two or more people, a place every one of them said yes to.
+  function roomMatches(tally) {
+    tally = tally || voteTally();
+    var total = peopleList().length;
+    return Object.keys(tally).map(function (id) { return tally[id]; })
+      .filter(function (p) { return total >= 2 && p.yes.length === total; });
+  }
+  function ledgerHref() { return '#/r/' + esc(S.code) + '/ledger'; }
+  // Matches this device has already celebrated, per room.
+  function seenMatchKey() { return 'pintu_matches_seen_' + S.code; }
+  function seenMatches() {
+    try { var a = JSON.parse(lsGet(seenMatchKey()) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  function markMatchSeen(id) {
+    var a = seenMatches();
+    if (a.indexOf(id) < 0) { a.push(id); lsSet(seenMatchKey(), JSON.stringify(a.slice(-50))); }
+  }
+  // Which match (if any) the food page celebrates. Picked during render, so a
+  // match that arrives with someone else's vote (refresh) shows up too. It is
+  // marked seen as soon as it shows, and stays up until dismissed.
+  function celebrationFor(matches) {
+    var c = S.celebrate;
+    if (c && c.code === S.code && matches.some(function (m) { return m.id === c.id; })) {
+      return matches.filter(function (m) { return m.id === c.id; })[0];
+    }
+    S.celebrate = null;
+    var seen = seenMatches();
+    var fresh = matches.filter(function (m) { return seen.indexOf(m.id) < 0; })[0];
+    if (!fresh) return null;
+    S.celebrate = { code: S.code, id: fresh.id };
+    markMatchSeen(fresh.id);
+    return fresh;
+  }
+  // A safe link to book (or at least see) the place: its own booking page, else its website.
+  function reserveLink(v) {
+    var book = safeUrl(v.book);
+    if (book) return { href: book, label: 'Reserve' };
+    var site = safeUrl(v.website);
+    return site ? { href: site, label: 'Reserve' } : null;
+  }
+  function matchCelebrationHTML(m) {
+    var list = S.venues[spotKey()] || [];
+    var v = list.filter(function (x) { return x.id === m.id; })[0] || m.venue || {};
+    var res = reserveLink(v);
+    return '<div class="match-overlay" data-act="match-dismiss-bg">' +
+      '<section class="match-card" role="dialog" aria-modal="true" aria-labelledby="matchTitle" tabindex="-1">' +
+        venueArtOpen(v).replace(' data-gphoto="' + esc(v.id) + '"', '') + '</div>' +
+        '<div class="match-body">' +
+          '<div class="match-eyebrow"><svg class="icon sm" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>It\'s a match</div>' +
+          '<h2 id="matchTitle">' + esc(v.name || 'This place') + '</h2>' +
+          '<p class="match-sub">Everyone liked it' + (v.cuisine ? ' · ' + esc(v.cuisine) : '') + '</p>' +
+          '<div class="match-actions">' +
+            (res ? '<a class="btn btn-outline-quiet" href="' + esc(res.href) + '" target="_blank" rel="noopener">' + esc(res.label) + '</a>' : '') +
+            '<a class="btn btn-outline-quiet" href="' + esc(Places.googleMapsLink(v)) + '" target="_blank" rel="noopener">Map</a>' +
+            '<a class="btn btn-primary match-split" href="' + ledgerHref() + '" data-act="match-split">Split the bill</a>' +
+          '</div>' +
+          '<button class="btn btn-ghost btn-block" type="button" data-act="match-dismiss">Keep swiping</button>' +
+        '</div></section></div>';
+  }
+  function dismissMatch() {
+    S.celebrate = null;
+    var o = $app.querySelector('.match-overlay');
+    if (o) o.remove();
+    var c = $app.querySelector('.venue-card');
+    if (c) c.focus({ preventScroll: true });
+  }
+  function matchBannerHTML(m, seeHref) {
+    return '<section class="match-banner" role="status"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>' +
+      '<span><b>It\'s a match:</b> everyone liked ' + esc(m.venue.name) + '</span>' +
+      (seeHref ? '<a href="' + seeHref + '">See</a>' : '<a href="' + ledgerHref() + '">Split the bill</a>') + '</section>';
   }
   function isClosedAt(v, t) { return window.PintuHours.isOpenAt(v.hours, t.dow, t.min) === false; }
   // Opening status for the card: {text, cls: 'open' | 'closed'}, or null when the hours are unknown.
@@ -1121,18 +1193,26 @@
     var picks = Object.keys(tally).map(function (id) { return tally[id]; })
       .filter(function (p) { return p.yes.length; })
       .sort(function (a, b) { return b.yes.length - a.yes.length || a.no.length - b.no.length; }).slice(0, 8);
-    var picksHTML = !picks.length ? '<div class="empty">Places someone likes will show up here.</div>' :
+    var matches = roomMatches(tally);
+    var celebrate = list ? celebrationFor(matches) : null;
+    var picksHTML = (matches.length ? matchBannerHTML(matches[0]) : '') + (!picks.length ? '<div class="empty">Places someone likes will show up here.</div>' :
       '<div class="group-picks">' + picks.map(function (p) {
         var closed = isClosedAt(p.venue, t);
         return '<div class="pick"><span class="count num' + (p.yes.length === total ? ' all' : '') + '">' + p.yes.length + '</span>' +
           '<div class="pname">' + esc(p.venue.name) + (closed ? ' <span class="closed-tag">Closed then</span>' : '') +
             '<div class="likes">' + esc(p.yes.map(personName).join(', ')) + (p.yes.length === total ? ' — everyone' : '') + '</div></div>' +
           '<a class="btn btn-sm btn-outline-quiet" target="_blank" rel="noopener" href="' + esc(Places.googleMapsLink(p.venue)) + '">Map</a></div>';
-      }).join('') + '</div>';
+      }).join('') + '</div>');
 
     var keepFocus = $app.querySelector('.venue-card') && document.activeElement && document.activeElement.classList.contains('venue-card');
+    var wasOpen = !!$app.querySelector('.match-overlay');
     show('<main class="screen">' + head + '<div class="content">' + filters + body +
-      '<h3 class="section-label" style="margin-top:6px">Group picks</h3>' + picksHTML + '</div></main>');
+      '<h3 class="section-label" style="margin-top:6px">Group picks</h3>' + picksHTML + '</div></main>' +
+      (celebrate ? matchCelebrationHTML(celebrate) : ''));
+    if (celebrate) {
+      keepFocus = false;
+      if (!wasOpen) { var mc = $app.querySelector('.match-card'); if (mc) mc.focus({ preventScroll: true }); }
+    }
     fillGooglePhotos();
     // Redraws reset the scrollable chip rows; bring the selected chip back into view.
     $app.querySelectorAll('.filters').forEach(function (row) {
@@ -1165,9 +1245,7 @@
   // ------------------------------------------------------------ room code + members
   function renderShare() {
     var room = S.data.room, people = peopleList(), ready = people.filter(function (p) { return p.origin; }).length;
-    var tally = voteTally(), total = people.length;
-    var matches = Object.keys(tally).map(function (id) { return tally[id]; })
-      .filter(function (p) { return total >= 2 && p.yes.length === total; });
+    var total = people.length, matches = roomMatches();
     var html = '<main class="screen">' + topbar('Meetup room', roomHeaderBack(''), '<span class="slot"></span>') +
       '<div class="content">' +
       '<section class="code-card" aria-label="Room code">' +
@@ -1191,9 +1269,8 @@
         }).join('') : '<div class="empty">Nobody yet.</div>') +
       '</section>' +
       (matches.length
-        ? '<section class="match-banner" role="status"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>' +
-          '<span><b>It\'s a match:</b> everyone liked ' + esc(matches[0].venue.name) + '</span>' +
-          '<a href="#/r/' + esc(S.code) + '/food">See</a></section>'
+        ? matchBannerHTML(matches[0], '#/r/' + esc(S.code) + '/food') +
+          '<a class="btn btn-outline btn-block" href="' + ledgerHref() + '">' + icon('dollar', 'sm') + 'Split the bill</a>'
         : '') +
       '<a class="btn btn-primary btn-lg btn-block" href="#/r/' + esc(S.code) + '/spots">Find meetup spots</a>' +
       '</div></main>';
@@ -1711,6 +1788,9 @@
       render();
     },
     'vote': function (t) { castVote(t.dataset.v, +t.dataset.vote); },
+    'match-dismiss': function () { dismissMatch(); },
+    'match-dismiss-bg': function (t, e) { if (e.target === t) dismissMatch(); },
+    'match-split': function () { S.celebrate = null; },
     'copy-link': function (t) { copyInvite(t); },
     'share': function () { shareInvite(); },
     'ledger-tab': function (t) { S.ledgerTab = t.dataset.t; render(); },
@@ -1746,6 +1826,9 @@
       S.spin.people.splice(+t.dataset.i, 1); saveSpinPeople(); renderSpin();
     },
   };
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && $app.querySelector('.match-overlay')) dismissMatch();
+  });
   $app.addEventListener('click', function (e) {
     var t = e.target.closest('[data-act]');
     if (!t || !ACTIONS[t.dataset.act]) return;
