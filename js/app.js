@@ -13,6 +13,11 @@
 
   var CFG = window.PINTU_CONFIG || {};
   var store = window.PintuStore.createStore(CFG);
+  // Demo rooms (#/demo) always use a local store, so they work offline and never touch Supabase.
+  var localStore = store.mode === 'local' ? store : window.PintuStore.createLocalStore();
+  var DEMO_KEY = 'pintu_demo_code';
+  function isDemo(code) { return !!code && code === lsGet(DEMO_KEY); }
+  function storeFor(code) { return isDemo(code) ? localStore : store; }
   var Split = window.PintuSplit, Places = window.PintuPlaces;
   var $app = document.getElementById('app');
 
@@ -180,6 +185,7 @@
     }
     if (/^\/r(\/|$)/i.test(h)) return { name: 'home', badRoom: true };   // #/r/NOPE, #/r/ABC
     if (h === '/meet') return { name: 'meet' };
+    if (h === '/demo') return { name: 'demo' };
     if (h === '/ledger') return { name: 'ledger_new' };
     if (h === '/spin') return { name: 'spin' };
     if (h === '/trips') return { name: 'trips' };
@@ -200,6 +206,7 @@
     }
     if (r.name === 'trips') return renderTrips();
     if (r.name === 'meet') return renderMeet();
+    if (r.name === 'demo') return startDemo();
     if (r.name === 'ledger_new') return renderLedgerNew();
     if (r.name === 'spin') return renderSpin();
     if (r.name === 'privacy') return renderPrivacy();
@@ -238,7 +245,16 @@
   }
   function show(html) {
     if (S.map) { S.map.remove(); S.map = null; }
+    if (S.code && isDemo(S.code)) html = withDemoBanner(html);
     $app.innerHTML = html;
+  }
+  // Every demo-room screen says so, right under its top bar.
+  function withDemoBanner(html) {
+    var banner = '<div class="demo-banner" role="note"><span>Demo room · nothing leaves this phone</span>' +
+      '<a href="#/meet">Start a real meetup</a></div>';
+    var i = html.indexOf('</header>');
+    if (i >= 0) return html.slice(0, i + 9) + banner + html.slice(i + 9);
+    return html.replace('<main class="screen">', '<main class="screen">' + banner);
   }
   function isTyping() {
     var a = document.activeElement;
@@ -257,6 +273,7 @@
         '<h1 id="heroTitle" class="hero-title">The fair place to meet in NYC</h1>' +
         '<p class="hero-sub">Drop where everyone\'s coming from. Pintu finds the subway stop where nobody\'s trip is long, then helps you pick a spot and split the bill.</p>' +
         '<a class="btn btn-primary hero-cta" href="#/meet">Start a meetup' + icon('arrow', 'sm') + '</a>' +
+        '<a class="demo-link" href="#/demo">Try a demo — no friends needed</a>' +
         '<ol class="hero-steps" aria-label="How it works">' +
           heroStep('blue', 'route', 'Fair stop') + heroStep('coral', 'food', 'Pick a spot') + heroStep('pink', 'dollar', 'Split the bill') +
         '</ol>' +
@@ -482,7 +499,7 @@
       '</div>' + tabbar('trips') + '</main>');
     // Ledger rows fill in their totals once each room has loaded (in local mode this is instant).
     ledgers.forEach(function (t) {
-      store.load(t.code).then(function (d) { if (S.route === 'trips' && d) tripMoney(t.code, d); }).catch(function () {});
+      storeFor(t.code).load(t.code).then(function (d) { if (S.route === 'trips' && d) tripMoney(t.code, d); }).catch(function () {});
     });
   }
 
@@ -524,6 +541,46 @@
     } catch (err) { fail(err); btn.disabled = false; }
   }
 
+  // ------------------------------------------------------------ demo room (#/demo)
+  // A local-only meetup with three made-up friends, so one person can try every step.
+  // Made once per browser (code in pintu_demo_code) and reused after that.
+  var DEMO_FRIENDS = [['Maya', 'L17'], ['Jun', '123'], ['Leo', 'R01']];
+  var DEMO_YOU = 'A41';   // Jay St-MetroTech
+  function stationOrigin(id) {
+    var st = subway.stations[stationIdx[id]];
+    if (!st) return null;
+    var lines = st.routes.map(function (r) { return subway.routes[r].label; }).join(' ');
+    return { label: st.name + (lines ? ' (' + lines + ')' : ''), station: st.id };   // same shape as a picked station
+  }
+  async function startDemo() {
+    show('<main class="screen"><div class="boot">Setting up a demo room…</div></main>');
+    try {
+      var code = lsGet(DEMO_KEY);
+      var d = code ? await localStore.load(code) : null;
+      if (!d || !getMe(code)) {
+        code = await localStore.createRoom('Demo meetup');
+        lsSet(DEMO_KEY, code);
+        var me = await localStore.addPerson(code, { name: savedName() || 'You', origin: stationOrigin(DEMO_YOU) });
+        setMe(code, me.id);
+        var ids = { you: me.id };
+        for (var i = 0; i < DEMO_FRIENDS.length; i++) {
+          var row = await localStore.addPerson(code, { name: DEMO_FRIENDS[i][0], origin: stationOrigin(DEMO_FRIENDS[i][1]) });
+          ids[DEMO_FRIENDS[i][0]] = row.id;
+        }
+        var all4 = [ids.you, ids.Maya, ids.Jun, ids.Leo];
+        await localStore.updateRoom(code, {
+          demo: true, meet_time: null, demoFriends: [ids.Maya, ids.Jun, ids.Leo],
+          bill: { kind: 'ledger', origin: 'meetup', paid: {}, expenses: [
+            { id: 'demo-dinner', title: 'Dinner', cents: 12840, payerId: ids.Jun, among: all4, taxTip: true, tipPct: 20 },
+            { id: 'demo-drinks', title: 'Drinks', cents: 8274, payerId: ids.you, among: [ids.you, ids.Jun, ids.Leo], taxTip: false, tipPct: 20 },
+            { id: 'demo-cab', title: 'Cab', cents: 1900, payerId: ids.Maya, among: [ids.Maya, ids.Leo], taxTip: false, tipPct: 20 },
+          ] },
+        });
+      }
+      if (S.route === 'demo') location.replace('#/r/' + code + '/spots');
+    } catch (err) { fail(err); }
+  }
+
   // ------------------------------------------------------------ room: load and route
   function renderNotFound(code) {
     show('<main class="screen">' + topbar('Room not found', '#/meet') +
@@ -538,14 +595,14 @@
     S.route = r.name;
     if (!S.data) {
       show('<main class="screen"><div class="boot">Opening ' + esc(code) + '…</div></main>');
-      try { S.data = await store.load(code); } catch (err) { fail(err); }
+      try { S.data = await storeFor(code).load(code); } catch (err) { fail(err); }
       if (S.code !== code) return;   // the user has moved on
       if (!S.data) return renderNotFound(code);
-      S.unsub = store.subscribe(code, refresh);
+      S.unsub = storeFor(code).subscribe(code, refresh);
     }
     S.me = meFor(code);
     if (r.name === 'where' && isLedgerRoom()) { location.replace('#/r/' + code + '/ledger'); return; }
-    rememberTrip(code, S.data.room.name, isLedgerRoom() ? 'ledger' : 'meetup');
+    if (!isDemo(code)) rememberTrip(code, S.data.room.name, isLedgerRoom() ? 'ledger' : 'meetup');   // demos stay out of My trips
     render();
     refresh();
   }
@@ -562,7 +619,7 @@
     refreshing = true;
     var code = S.code;
     try {
-      var d = await store.load(code);
+      var d = await storeFor(code).load(code);
       if (d && S.code === code) { S.data = d; S.me = meFor(code) || S.me; render(); }
     } catch (err) { console.warn(err); }
     refreshing = false;
@@ -709,7 +766,7 @@
     if (value && wallMinutes(nyNow()) - wallMinutes(value) > 15) { toast('That time has passed — using now'); value = null; }
     S.data.room.meet_time = value;  // optimistic
     render();
-    store.updateRoom(S.code, { meet_time: value }).catch(fail);
+    storeFor(S.code).updateRoom(S.code, { meet_time: value }).catch(fail);
   }
 
   // Origin search. Stations are local, so they show as soon as two letters
@@ -826,7 +883,7 @@
     if (!p) return;
     p.origin = origin;   // optimistic
     render();
-    try { await store.updatePerson(pid, { origin: origin }); } catch (err) { fail(err); refresh(); }
+    try { await storeFor(S.code).updatePerson(pid, { origin: origin }); } catch (err) { fail(err); refresh(); }
   }
 
   function locateFor(pid) {
@@ -1196,7 +1253,7 @@
     S.data.votes = (S.data.votes || []).filter(function (x) { return !(x.person_id === S.me && x.venue_id === venue.id); })
       .concat([{ person_id: S.me, venue_id: venue.id, venue: venue, vote: vote }]);
     render();
-    try { await store.vote(S.code, S.me, venue, vote); } catch (err) { fail(err); refresh(); }
+    try { await storeFor(S.code).vote(S.code, S.me, venue, vote); } catch (err) { fail(err); refresh(); }
   }
 
   // Fly the card off-screen (dir +1 = yes, -1 = pass), then vote.
@@ -1278,6 +1335,7 @@
     var list = S.venues[key];
     if (!list && !S.venueLoading && !S.venueError) loadVenues(key, meet);
 
+    if (list && S.me) seedDemoVotes(key, list, t);
     var tally = voteTally(), total = peopleList().length;
     var myVotes = {};
     (S.data.votes || []).forEach(function (v) { if (v.person_id === S.me) myVotes[v.venue_id] = v.vote; });
@@ -1400,6 +1458,28 @@
     }
   }
 
+  // Demo room: the three made-up friends have already liked the first two cards of the
+  // "All" deck at whichever stop was chosen, so your first YES makes a match.
+  function seedDemoVotes(key, list, t) {
+    if (!isDemo(S.code)) return;
+    var friends = (S.data.room.demoFriends || []).filter(function (id) { return personIndex(id) >= 0; });
+    S.demoSeeded = S.demoSeeded || {};
+    if (!friends.length || S.demoSeeded[S.code + ':' + key]) return;
+    S.demoSeeded[S.code + ':' + key] = true;
+    var inList = {};
+    list.forEach(function (v) { inList[v.id] = true; });
+    var already = (S.data.votes || []).some(function (v) { return friends.indexOf(v.person_id) >= 0 && inList[v.venue_id]; });
+    if (already) return;
+    var deck = list.filter(function (v) { return matchesFood(v, 'all', t); });
+    deck = deck.filter(function (v) { return !isClosedAt(v, t); }).concat(deck.filter(function (v) { return isClosedAt(v, t); }));
+    deck.slice(0, 2).forEach(function (venue) {
+      friends.forEach(function (pid) {
+        S.data.votes = (S.data.votes || []).concat([{ room_code: S.code, person_id: pid, venue_id: venue.id, venue: venue, vote: 1 }]);
+        localStore.vote(S.code, pid, venue, 1).catch(fail);
+      });
+    });
+  }
+
   function labelFor(kind) {
     return { restaurant: 'Restaurant', fast_food: 'Quick bite', food_court: 'Food hall', bar: 'Bar', pub: 'Pub',
       biergarten: 'Beer garden', cafe: 'Café', ice_cream: 'Dessert' }[kind] || 'Place';
@@ -1426,13 +1506,13 @@
       '<div class="content">' +
       '<section class="code-card" aria-label="Room code">' +
         '<div class="top"><span class="label">Room code</span>' +
-          '<span class="live">' + (store.mode === 'cloud' ? '<span class="live-dot" aria-hidden="true"></span>Live' : 'This browser') + '</span></div>' +
+          '<span class="live">' + (storeFor(S.code).mode === 'cloud' ? '<span class="live-dot" aria-hidden="true"></span>Live' : 'This browser') + '</span></div>' +
         '<div class="code num">' + esc(room.code) + '</div>' +
         '<div class="actions">' +
           '<button class="btn btn-light" type="button" data-act="copy-link" aria-live="polite">' + icon('share', 'sm') + 'Copy invite link</button>' +
           '<button class="btn btn-glass" type="button" data-act="share">Share…</button>' +
         '</div></section>' +
-      (store.mode === 'local' ? '<div class="notice">Local demo mode: this room lives in this browser only. Add Supabase keys in <code>js/config.js</code> to share across phones.</div>' : '') +
+      (store.mode === 'local' && !isDemo(S.code) ? '<div class="notice">Local demo mode: this room lives in this browser only. Add Supabase keys in <code>js/config.js</code> to share across phones.</div>' : '') +
       '<section class="panel members" style="padding:6px 16px" aria-labelledby="inRoom">' +
         '<div class="members-head"><h2 class="heading-sm" id="inRoom">In this room</h2>' +
         '<span class="caption num">' + ready + ' of ' + total + ' ready</span></div>' +
@@ -1477,7 +1557,7 @@
     var origin = billOrigin(S.data.room) || 'meetup';   // first expense in a meetup room
     S.data.room.bill = Object.assign({}, next, { kind: 'ledger', origin: origin });   // optimistic
     render();
-    store.updateRoom(S.code, { bill: S.data.room.bill }).catch(fail);
+    storeFor(S.code).updateRoom(S.code, { bill: S.data.room.bill }).catch(fail);
   }
   function nameOf(id) { return personName(id); }
 
@@ -1765,7 +1845,7 @@
   function seedSpinPeople() {
     var last = loadTrips()[0];
     if (!last) return;
-    store.load(last.code).then(function (d) {
+    storeFor(last.code).load(last.code).then(function (d) {
       if (!d || S.spin.seeded || S.spin.people.length) return;
       S.spin.people = d.people.map(function (p) { return p.name; });
       S.spin.seeded = true;
@@ -1966,7 +2046,7 @@
     'remove-person': async function (t) {
       var p = peopleList()[personIndex(t.dataset.id)];
       if (!p || !confirm('Remove ' + p.name + ' from this meetup?')) return;
-      try { await store.removePerson(p.id); if (p.id === S.me) { S.me = null; lsSet('pintu_me_' + S.code, ''); } refresh(); }
+      try { await storeFor(S.code).removePerson(p.id); if (p.id === S.me) { S.me = null; lsSet('pintu_me_' + S.code, ''); } refresh(); }
       catch (err) { fail(err); }
     },
     'locate': function (t) { locateFor(t.dataset.id); },
@@ -1984,7 +2064,7 @@
       try {
         S.data.room.meet = { station: st.id, name: st.name, lat: st.lat, lon: st.lon, by: S.me };   // optimistic
         render();
-        await store.updateRoom(S.code, { meet: S.data.room.meet });
+        await storeFor(S.code).updateRoom(S.code, { meet: S.data.room.meet });
         toast('Meeting at ' + st.name);
       } catch (err) { fail(err); refresh(); }
     },
@@ -2028,7 +2108,7 @@
       if (inOn) return toast(p.name + ' is splitting ' + inOn.title + ' — take them off that expense first.');
       if (!confirm('Remove ' + p.name + ' from this trip?')) return;
       try {
-        await store.removePerson(p.id);
+        await storeFor(S.code).removePerson(p.id);
         if (p.id === S.me) { S.me = null; lsSet('pintu_me_' + S.code, ''); }
         refresh();
       } catch (err) { fail(err); }
@@ -2065,7 +2145,7 @@
       var pid = e.target.getAttribute('data-venmo'), handle = e.target.value.trim().replace(/^@/, '') || null;
       var pp = peopleList()[personIndex(pid)];
       if (pp) pp.venmo = handle;
-      store.updatePerson(pid, { venmo: handle }).catch(fail);
+      storeFor(S.code).updatePerson(pid, { venmo: handle }).catch(fail);
       return;
     }
     if (e.target.id !== 'whenDate' && e.target.id !== 'whenTime') return;
@@ -2092,7 +2172,7 @@
       var name = f.name.value.trim();
       if (!name) return;
       lsSet('pintu_name', name);
-      store.addPerson(S.code, { name: name }).then(function (row) {
+      storeFor(S.code).addPerson(S.code, { name: name }).then(function (row) {
         setMe(S.code, row.id); refresh();
       }).catch(fail);
       return;
@@ -2107,13 +2187,13 @@
     if (f.id === 'ledgerPersonForm') {
       var lname = f.name.value.trim();
       if (!lname) return;
-      store.addPerson(S.code, { name: lname }).then(function () { refresh(); }).catch(fail);
+      storeFor(S.code).addPerson(S.code, { name: lname }).then(function () { refresh(); }).catch(fail);
       return;
     }
     if (f.id === 'addFriendForm') {
       var fname = f.name.value.trim();
       if (!fname) return;
-      store.addPerson(S.code, { name: fname }).then(function () { refresh(); }).catch(fail);
+      storeFor(S.code).addPerson(S.code, { name: fname }).then(function () { refresh(); }).catch(fail);
       return;
     }
     if (f.hasAttribute('data-origin-form')) {

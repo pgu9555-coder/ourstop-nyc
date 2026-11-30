@@ -182,5 +182,8 @@
     return new LocalStore();
   }
 
-  root.PintuStore = { createStore: createStore, newCode: newCode };
+  // Demo rooms always live here, whatever the config says (see storeFor in app.js).
+  function createLocalStore() { return new LocalStore(); }
+
+  root.PintuStore = { createStore: createStore, createLocalStore: createLocalStore, newCode: newCode };
 })(window);

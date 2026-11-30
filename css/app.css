@@ -274,6 +274,7 @@ h1, h2, h3, p { margin: 0; }
 .hero-title { font-size: 26px; font-weight: 700; color: var(--green); line-height: 1.15; letter-spacing: -0.015em; text-wrap: balance; }
 .hero-sub { font-size: 14px; color: var(--ink-soft); line-height: 1.5; }
 .hero-cta { min-height: 50px; font-size: 15px; margin-top: 6px; width: 100%; }
+.demo-link { display: flex; align-items: center; justify-content: center; min-height: 44px; font-size: 14px; font-weight: 600; color: var(--blue-ink); text-decoration: underline; text-underline-offset: 3px; }
 .hero-steps {
   list-style: none; margin: 6px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line-soft);
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
@@ -634,6 +635,11 @@ dialog h3 { font-size: 18px; color: var(--green); }
 .backup-note { font-size: 13px; color: var(--ink-soft); }
 
 /* ---------- misc ---------- */
+/* Demo room: slim strip under the top bar on every screen. */
+.demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 16px 8px; padding: 4px 10px; min-height: 36px;
+  background: var(--gold-tint); color: var(--gold-ink); border-radius: var(--r-md); font-size: 12px; font-weight: 500; }
+.demo-banner span { min-width: 0; }
+.demo-banner a { color: var(--gold-ink); font-weight: 700; white-space: nowrap; min-height: 32px; display: inline-flex; align-items: center; }
 .notice { background: var(--green-tint); border-radius: var(--r-md); padding: 10px 12px; font-size: 13px; }
 .error { background: var(--coral-tint); color: var(--coral-ink); border-radius: var(--r-md); padding: 10px 12px; font-size: 13.5px; }
 #toast {
