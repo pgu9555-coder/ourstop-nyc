@@ -8,16 +8,49 @@
 // storing photos, so nothing is cached except the place-ID lookup (allowed).
 
 const API = 'https://places.googleapis.com/v1';
+const TIMEOUT_MS = 5000;             // per Google call; the page then shows no photo
 const placeIds = new Map();          // "name|lat|lon" -> place id (kept while this instance is warm)
 const ALLOWED_HOSTS = /^(pintu-nyc\.vercel\.app|pintu-nyc-[a-z0-9-]+\.vercel\.app|localhost(:\d+)?)$/;
+// Extra hosts (e.g. a custom domain) without a code change: PHOTO_ALLOWED_HOSTS="pintu.nyc,www.pintu.nyc".
+function extraHosts() {
+  return String(process.env.PHOTO_ALLOWED_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+}
+function hostAllowed(host) {
+  host = String(host || '').toLowerCase();
+  return !!host && (ALLOWED_HOSTS.test(host) || extraHosts().includes(host));
+}
+
+// Best-effort per-IP limit: 60 requests / 10 min. Serverless instances are
+// short-lived and not shared, so this only blunts a burst hitting one warm
+// instance; real quota protection is the key's daily cap in Google Cloud.
+const RATE_MAX = 60, RATE_WINDOW_MS = 10 * 60 * 1000;
+const hits = new Map();              // ip -> {start, n}
+function rateLimited(ip, now = Date.now()) {
+  if (hits.size > 10000) hits.clear();
+  const h = hits.get(ip);
+  if (!h || now - h.start >= RATE_WINDOW_MS) { hits.set(ip, { start: now, n: 1 }); return false; }
+  h.n++;
+  return h.n > RATE_MAX;
+}
+function clientIp(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return fwd || req.headers['x-real-ip'] || (req.socket && req.socket.remoteAddress) || 'unknown';
+}
 
 async function google(path, key, fieldMask, init = {}) {
-  const res = await fetch(API + path, {
-    ...init,
-    headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': fieldMask, 'Content-Type': 'application/json', ...(init.headers || {}) },
-  });
-  if (!res.ok) throw new Error('google ' + res.status);
-  return res.json();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(API + path, {
+      ...init,
+      signal: ctl.signal,
+      headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': fieldMask, 'Content-Type': 'application/json', ...(init.headers || {}) },
+    });
+    if (!res.ok) throw new Error('google ' + res.status);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 module.exports = async (req, res) => {
@@ -29,7 +62,11 @@ module.exports = async (req, res) => {
   const from = req.headers.referer || req.headers.origin || '';
   let host = '';
   try { host = new URL(from).host; } catch (e) { /* no referer */ }
-  if (!ALLOWED_HOSTS.test(host)) return res.status(403).json({ error: 'forbidden' });
+  if (!hostAllowed(host)) return res.status(403).json({ error: 'forbidden' });
+  if (rateLimited(clientIp(req))) {
+    res.setHeader('Retry-After', '600');
+    return res.status(429).json({ error: 'slow down' });
+  }
 
   const name = String(req.query.name || '').trim().slice(0, 100);
   const lat = Number(req.query.lat), lon = Number(req.query.lon);
@@ -65,6 +102,7 @@ module.exports = async (req, res) => {
     const a = (photo.authorAttributions && photo.authorAttributions[0]) || {};
     return res.status(200).json({ uri: media.photoUri, author: a.displayName || '', authorUri: a.uri || '' });
   } catch (err) {
-    return res.status(502).json({ error: 'upstream' });
+    return res.status(err && err.name === 'AbortError' ? 504 : 502).json({ error: 'upstream' });
   }
 };
+module.exports._test = { hostAllowed, rateLimited, hits, RATE_MAX };

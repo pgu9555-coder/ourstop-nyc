@@ -93,7 +93,21 @@
     clearTimeout(announceTimer);
     announceTimer = setTimeout(function () { el.textContent = msg; }, 60);
   }
-  function fail(e) { console.error(e); toast(e && e.message ? e.message : 'Something went wrong — try again.'); }
+  // Errors shown to people are plain English; the raw error goes to the console.
+  var NET_MSG = 'Couldn\'t reach the server — check your connection and try again.';
+  function isNetworkError(e) {
+    var m = String((e && e.message) || e || '');
+    return (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      /failed to fetch|networkerror|network request failed|load failed|fetch failed|timed? ?out|err_|offline|aborted/i.test(m);
+  }
+  function friendlyError(e) {
+    var m = String((e && e.message) || '');
+    if (isNetworkError(e)) return NET_MSG;
+    if (/JWT|permission denied|row-level security|not authorized|401|403/i.test(m)) return 'The server said no to that change. Reload and try again.';
+    if (!m || /^(TypeError|SyntaxError|ReferenceError)\b|undefined|null|JSON/i.test(m) || m.length > 120) return 'Something went wrong — try again.';
+    return m;   // our own messages ("Room not found", "Could not create a room code…") are already plain
+  }
+  function fail(e) { console.error(e); toast(friendlyError(e)); }
   function bullet(r) {
     var wide = r.label.length > 1 ? ' wide' : '';
     return '<span class="bullet' + wide + '" style="background:' + r.color + ';color:' + r.text + '" title="' +
@@ -589,14 +603,28 @@
       '<a class="btn btn-primary" href="#/meet">Start a new meetup</a></div></div></main>');
   }
 
+  // The load itself failed (server unreachable, offline): not the same as "no such room".
+  function renderUnreachable(code, r) {
+    show('<main class="screen">' + topbar('Can\'t reach the server', '#/') +
+      '<div class="content"><div class="panel" role="alert"><p>We couldn\'t reach the server to open meetup <b class="num">' + esc(code) + '</b>.</p>' +
+      '<p class="small muted">Check your connection, then try again.</p>' +
+      '<button class="btn btn-primary" type="button" id="retryRoom">Retry</button></div></div></main>');
+    var btn = document.getElementById('retryRoom');
+    if (btn) btn.addEventListener('click', function () {
+      if (S.code === code && !S.data) routeRoom(r);
+    });
+  }
+
   async function routeRoom(r) {
     var code = r.code;
     if (S.code !== code) { leaveRoom(); S.code = code; S.ledgerTab = null; }
     S.route = r.name;
     if (!S.data) {
       show('<main class="screen"><div class="boot">Opening ' + esc(code) + '…</div></main>');
-      try { S.data = await storeFor(code).load(code); } catch (err) { fail(err); }
+      var loadErr = null;
+      try { S.data = await storeFor(code).load(code); } catch (err) { loadErr = err; console.error(err); }
       if (S.code !== code) return;   // the user has moved on
+      if (loadErr) return renderUnreachable(code, r);
       if (!S.data) return renderNotFound(code);
       S.unsub = storeFor(code).subscribe(code, refresh);
     }
@@ -625,6 +653,22 @@
     refreshing = false;
     if (refreshAgain) { refreshAgain = false; refresh(); }
   }
+
+  // Catch up when the phone wakes up or the network comes back: realtime
+  // events sent while the tab was asleep or offline never arrive. Debounced so
+  // a burst (visible + online together) is one reload. A room that failed to
+  // open (Retry screen) is retried too.
+  var wakeTimer = 0;
+  function onWake() {
+    clearTimeout(wakeTimer);
+    wakeTimer = setTimeout(function () {
+      if (!S.code || document.visibilityState === 'hidden') return;
+      if (S.data) refresh();
+      else if (document.getElementById('retryRoom')) route();
+    }, 400);
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') onWake(); });
+  window.addEventListener('online', onWake);
 
   // Redraw the current room screen. Waits while someone is typing or swiping
   // so a remote change never wipes out what they are doing.
@@ -849,7 +893,12 @@
         addrs = dedupeAddresses((await Places.geocode(q)).map(function (a) {
           return { label: a.label, lat: +a.lat.toFixed(5), lon: +a.lon.toFixed(5) };
         }));
-      } catch (err) { addrs = []; note = err.message; }
+      } catch (err) {
+        console.error(err);
+        addrs = [];
+        note = stations.length ? 'Address search is down — pick a station above, or try a subway station name.'
+          : 'Address search is down — try a subway station name.';
+      }
       var input = originInput(pid);
       if (seq !== st.seq || !input || input.value.trim() !== q) return;   // stale
       paintOriginResults(pid, stations, addrs, note);
@@ -908,19 +957,37 @@
     var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(map);
-    var loaded = 0, errors = 0, switched = false;
+    var loaded = 0, errors = 0, switched = false, esriLoaded = 0, esriErrors = 0, noted = false;
+    // Both tile sources down (or nothing at all after ~8 s): say so on the map
+    // instead of leaving a blank grey box. The markers and the list still work.
+    function mapNote() {
+      var el = map.getContainer();
+      if (noted || !el.isConnected || loaded || esriLoaded) return;
+      noted = true;
+      var note = document.createElement('div');
+      note.className = 'map-note';
+      note.setAttribute('role', 'status');
+      note.textContent = 'Map couldn\'t load — the list below still works.';
+      note.style.cssText = 'position:absolute;left:8px;right:8px;top:8px;z-index:1000;padding:8px 10px;' +
+        'border-radius:10px;background:var(--card,#fff);color:var(--ink,#222);font-size:13px;' +
+        'box-shadow:0 1px 4px rgba(0,0,0,.18);text-align:center;pointer-events:none';
+      el.appendChild(note);
+    }
     function useEsri() {
       if (switched || !map.getContainer().isConnected) return;  // already switched, or the map was closed
       switched = true;
       map.removeLayer(osm);
       var base = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_';
-      L.tileLayer(base + 'Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16,
+      var esri = L.tileLayer(base + 'Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16,
         attribution: '© <a href="https://www.esri.com/">Esri</a>, HERE, Garmin, OSM' }).addTo(map);
       L.tileLayer(base + 'Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 }).addTo(map);
+      esri.on('tileload', function () { esriLoaded++; });
+      esri.on('tileerror', function () { if (++esriErrors >= 2 && !esriLoaded) mapNote(); });
     }
     osm.on('tileload', function () { loaded++; });
     osm.on('tileerror', function () { if (++errors >= 2 && !loaded) useEsri(); });
     setTimeout(function () { if (!loaded) useEsri(); }, 4000);
+    setTimeout(mapNote, 8000);
   }
 
   // ------------------------------------------------------------ 2 spots (ranked stops + map)
@@ -1538,12 +1605,7 @@
   // origin is set once: 'ledger' when the room was created from the Trip ledger tool, 'meetup' when a
   // meetup room first records an expense ("Split the bill"). Saving never changes it, so a meetup
   // room stays a meetup. Rooms from before origin existed: a ledger with no meeting point is ledger-only.
-  function billOrigin(room) {
-    var b = room && room.bill;
-    if (!b || b.kind !== 'ledger') return null;
-    if (b.origin === 'ledger' || b.origin === 'meetup') return b.origin;
-    return room.meet ? 'meetup' : 'ledger';
-  }
+  function billOrigin(room) { return Split.originOf(room); }   // pure, tested in tests/run.js
   function ledgerOf(room) {
     var b = room && room.bill;
     if (b && b.kind === 'ledger') return { expenses: b.expenses || [], paid: b.paid || {} };
@@ -1553,11 +1615,32 @@
     var L = ledgerOf(S.data.room);
     return { L: L, r: Split.settle(L.expenses, peopleList().map(function (p) { return p.id; })) };
   }
+  // The whole bill is one JSON column, so a plain write would overwrite whatever
+  // someone else saved since we loaded. Minimum guard: re-read the room just
+  // before writing and three-way merge (Split.mergeLedger: our base, our change,
+  // the server's copy) so others' expenses, edits, deletions and paid ticks
+  // survive. Saves from this browser run one at a time so each merges on top of
+  // the previous write. Limitation: still read-then-write (a save landing in
+  // between can be lost; same-expense edits are last-writer-wins). The proper
+  // fix is a server-side merge RPC, which lives in the lockdown branch.
+  var ledgerQueue = Promise.resolve();
   function saveLedger(next) {
-    var origin = billOrigin(S.data.room) || 'meetup';   // first expense in a meetup room
-    S.data.room.bill = Object.assign({}, next, { kind: 'ledger', origin: origin });   // optimistic
+    var code = S.code, room = S.data.room;
+    var base = ledgerOf(room);
+    var origin = billOrigin(room) || 'meetup';   // first expense in a meetup room
+    var local = { expenses: next.expenses || [], paid: next.paid || {} };
+    room.bill = Object.assign({}, local, { kind: 'ledger', origin: origin });   // optimistic
     render();
-    storeFor(S.code).updateRoom(S.code, { bill: S.data.room.bill }).catch(fail);
+    ledgerQueue = ledgerQueue.then(async function () {
+      var fresh = null;
+      try { fresh = await storeFor(code).load(code); } catch (err) { console.warn('ledger re-read failed', err); }
+      var serverRoom = fresh && fresh.room;
+      var merged = Split.mergeLedger(base, local, serverRoom ? ledgerOf(serverRoom) : null);
+      var keepOrigin = (serverRoom && billOrigin(serverRoom)) || origin;
+      var bill = Object.assign({}, merged, { kind: 'ledger', origin: keepOrigin });
+      await storeFor(code).updateRoom(code, { bill: bill });
+      if (S.code === code && S.data) { S.data.room.bill = bill; render(); }
+    }).catch(function (err) { fail(err); if (S.code === code) refresh(); });
   }
   function nameOf(id) { return personName(id); }
 
@@ -1994,31 +2077,14 @@
     var reader = new FileReader();
     reader.onload = function () {
       try {
-        var data = JSON.parse(reader.result), incoming = Array.isArray(data) ? data : (data && data.trips);
-        if (!Array.isArray(incoming)) throw new Error('not a Pintu backup');
-        var byCode = {};
-        loadTrips().forEach(function (t) { byCode[t.code] = t; });
-        var added = 0;
-        incoming.forEach(function (t) {
-          if (!t || typeof t.code !== 'string' || !/^[A-Z0-9]{6}$/.test(t.code)) return;
-          var cur = byCode[t.code], last = typeof t.lastOpened === 'number' ? t.lastOpened : 0;
-          if (!cur) added++;
-          if (!cur || last > (cur.lastOpened || 0)) {
-            byCode[t.code] = { code: t.code, name: String(t.name || 'Trip').slice(0, 60),
-              kind: t.kind === 'ledger' ? 'ledger' : 'meetup', lastOpened: last };
-          }
-        });
-        var list = Object.keys(byCode).map(function (k) { return byCode[k]; })
-          .sort(function (a, b) { return b.lastOpened - a.lastOpened; }).slice(0, 200);
-        saveTrips(list);
-        // Identities: only fill in rooms where this browser doesn't already know who you are.
-        var ids = (data && !Array.isArray(data) && data.me && typeof data.me === 'object') ? data.me : {}, idsAdded = 0;
-        Object.keys(ids).forEach(function (code) {
-          var id = ids[code];
-          if (!/^[A-Z0-9]{6}$/.test(code) || typeof id !== 'string' || !id || id.length > 64 || getMe(code)) return;
-          lsSet('pintu_me_' + code, id); idsAdded++;
-        });
-        if (data && typeof data.name === 'string' && data.name.trim() && !savedName()) lsSet('pintu_name', data.name.trim().slice(0, 40));
+        // Parsing and merging is pure (PintuStore.parseBackup, tested in tests/run.js); only the writes are here.
+        var res = window.PintuStore.parseBackup(JSON.parse(reader.result), loadTrips(), function (code) { return !!getMe(code); });
+        saveTrips(res.trips);
+        // Identities: only rooms where this browser doesn't already know who you are (parseBackup skips the rest).
+        var idsAdded = 0;
+        Object.keys(res.me).forEach(function (code) { lsSet('pintu_me_' + code, res.me[code]); idsAdded++; });
+        if (res.name && !savedName()) lsSet('pintu_name', res.name);
+        var added = res.added;
         toast(added ? 'Restored ' + added + ' trip' + (added === 1 ? '' : 's')
           : idsAdded ? 'Restored who you are in ' + idsAdded + ' trip' + (idsAdded === 1 ? '' : 's') : 'Nothing new in that backup');
         if (dlg) dlg.close();

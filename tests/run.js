@@ -456,5 +456,142 @@ test('orderVenues: photo, hours, rest, then chains; distance order kept', () => 
   assert.strictEqual(P.orderVenues(list, null).length, 6, 'no chain list keeps every place');
 });
 
-console.log(failed ? `\n${failed} failed` : '\nall passed');
-process.exit(failed ? 1 : 0);
+// --- ledger origin and merge ----------------------------------------------------
+test('originOf: ledger kind and legacy rooms', () => {
+  assert.strictEqual(Split.originOf(null), null);
+  assert.strictEqual(Split.originOf({ bill: null }), null);
+  assert.strictEqual(Split.originOf({ bill: { kind: 'split' } }), null);
+  assert.strictEqual(Split.originOf({ bill: { kind: 'ledger', origin: 'ledger' }, meet: { station: 'x' } }), 'ledger');
+  assert.strictEqual(Split.originOf({ bill: { kind: 'ledger', origin: 'meetup' } }), 'meetup');
+  assert.strictEqual(Split.originOf({ bill: { kind: 'ledger' }, meet: { station: 'x' } }), 'meetup', 'legacy with a meet');
+  assert.strictEqual(Split.originOf({ bill: { kind: 'ledger' }, meet: null }), 'ledger', 'legacy without a meet');
+});
+test('mergeLedger keeps the other person\'s new expense and paid tick', () => {
+  const a = { id: 'a', cents: 100 }, b = { id: 'b', cents: 200 }, c = { id: 'c', cents: 300 };
+  const base = { expenses: [a], paid: {} };
+  const local = { expenses: [a, b], paid: {} };                       // I add b
+  const server = { expenses: [a, c], paid: { 'x>y': true } };         // someone added c and ticked x>y
+  const m = Split.mergeLedger(base, local, server);
+  assert.deepStrictEqual(m.expenses.map((e) => e.id), ['a', 'c', 'b']);
+  assert.deepStrictEqual(m.paid, { 'x>y': true });
+});
+test('mergeLedger: my delete and untick win; others\' deletes and edits survive', () => {
+  const a = { id: 'a', cents: 100 }, b = { id: 'b', cents: 200 }, c = { id: 'c', cents: 300 };
+  const base = { expenses: [a, b, c], paid: { 'p>q': true, 'r>s': true } };
+  const local = { expenses: [b, c], paid: { 'r>s': true } };             // I delete a, untick p>q
+  const server = { expenses: [a, { id: 'b', cents: 250 }], paid: { 'p>q': true, 'r>s': true, 't>u': true } }; // c deleted, b edited
+  const m = Split.mergeLedger(base, local, server);
+  assert.deepStrictEqual(m.expenses, [{ id: 'b', cents: 250 }]);
+  assert.deepStrictEqual(m.paid, { 'r>s': true, 't>u': true });
+  // My edit beats the server's copy; server read failed -> write what I have.
+  const mine = Split.mergeLedger(base, { expenses: [a, { id: 'b', cents: 999 }, c], paid: base.paid }, server);
+  assert.strictEqual(mine.expenses.find((e) => e.id === 'b').cents, 999);
+  assert.deepStrictEqual(Split.mergeLedger(base, local, null), { expenses: [b, c], paid: { 'r>s': true } });
+});
+
+// --- store (local mode) and backups -------------------------------------------
+// Objects made inside the vm context have that context's prototypes; compare them as plain JSON.
+const same = (actual, expected, msg) => assert.deepStrictEqual(JSON.parse(JSON.stringify(actual)), expected, msg);
+function storeJs() {
+  const fs = require('fs'), vm = require('vm');
+  const mem = {};
+  const win = {
+    localStorage: { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } },
+    crypto: require('crypto').webcrypto,
+    addEventListener() {}, removeEventListener() {},
+  };
+  win.window = win;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/store.js'), 'utf8'), win);
+  return { S: win.PintuStore, mem };
+}
+const asyncTests = [];
+function testAsync(name, fn) { asyncTests.push([name, fn]); }
+
+testAsync('LocalStore: create, load, addPerson, vote, updateRoom round-trip', async () => {
+  const { S, mem } = storeJs();
+  const st = S.createStore({});
+  assert.strictEqual(st.mode, 'local');
+  const code = await st.createRoom('Ana’s meetup');
+  assert(/^[A-Z0-9]{6}$/.test(code), code);
+  let d = await st.load(code);
+  assert.strictEqual(d.room.name, 'Ana’s meetup');
+  same([d.people.length, d.votes.length], [0, 0]);
+  assert.strictEqual(await st.load('ZZZZZZ'), null, 'unknown room loads as null');
+  const ana = await st.addPerson(code, { name: 'Ana', origin: { station: 'x' } });
+  const bo = await st.addPerson(code, { name: 'Bo' });
+  await st.updatePerson(bo.id, { venmo: 'bo-v' });
+  await st.vote(code, ana.id, { id: 'v1', name: 'Pizza' }, 1);
+  await st.vote(code, ana.id, { id: 'v1', name: 'Pizza' }, -1);   // same venue: replaced, not added
+  await st.vote(code, bo.id, { id: 'v1', name: 'Pizza' }, 1);
+  await st.updateRoom(code, { meet: { station: 's1' }, bill: { kind: 'ledger', expenses: [] } });
+  d = await st.load(code);
+  same(d.people.map((p) => p.name), ['Ana', 'Bo']);
+  assert.strictEqual(d.people[1].venmo, 'bo-v');
+  same(d.votes.map((v) => [v.person_id === ana.id, v.vote]), [[true, -1], [false, 1]]);
+  same(d.room.meet, { station: 's1' });
+  assert.strictEqual(d.room.bill.kind, 'ledger');
+  // Persisted in localStorage, and load() hands back a copy.
+  d.room.name = 'mutated';
+  assert.strictEqual((await st.load(code)).room.name, 'Ana’s meetup');
+  assert(JSON.parse(mem.pintu_nyc_rooms_v1)[code]);
+  // Removing a person drops their votes; a missing room throws.
+  await st.removePerson(ana.id);
+  d = await st.load(code);
+  same([d.people.length, d.votes.length], [1, 1]);
+  await assert.rejects(st.addPerson('ZZZZZZ', { name: 'X' }), /Room not found/);
+});
+testAsync('LocalStore.subscribe fires on changes to that room only, until unsubscribed', async () => {
+  const { S } = storeJs();
+  const st = S.createStore(null);
+  const a = await st.createRoom('A'), b = await st.createRoom('B');
+  let n = 0;
+  const off = st.subscribe(a, () => n++);
+  await st.addPerson(a, { name: 'x' });
+  await st.addPerson(b, { name: 'y' });
+  assert.strictEqual(n, 1);
+  off();
+  await st.addPerson(a, { name: 'z' });
+  assert.strictEqual(n, 1);
+});
+test('parseBackup: v1 array and v2 object, merging by lastOpened', () => {
+  const { S } = storeJs();
+  const cur = [{ code: 'AAAAAA', name: 'Old', kind: 'meetup', lastOpened: 5 }];
+  const v1 = S.parseBackup([{ code: 'AAAAAA', name: 'Newer', kind: 'ledger', lastOpened: 9 },
+    { code: 'BBBBBB', name: 'B', lastOpened: 1 }, { code: 'bad', name: 'x' }, null], cur);
+  assert.strictEqual(v1.added, 1);
+  same(v1.trips.map((t) => [t.code, t.name, t.kind]), [['AAAAAA', 'Newer', 'ledger'], ['BBBBBB', 'B', 'meetup']]);
+  same(v1.me, {});
+  assert.strictEqual(v1.name, null);
+  const v2 = S.parseBackup({ app: 'pintu-nyc', version: 2, trips: [{ code: 'AAAAAA', name: 'Stale', lastOpened: 1 }],
+    me: { AAAAAA: 'id-a', CCCCCC: 'id-c', bad: 'x', DDDDDD: 42 }, name: '  Ana  ' }, cur, (code) => code === 'CCCCCC');
+  assert.strictEqual(v2.added, 0);
+  assert.strictEqual(v2.trips[0].name, 'Old', 'an older copy does not overwrite');
+  same(v2.me, { AAAAAA: 'id-a' }, 'known rooms and junk ids skipped');
+  assert.strictEqual(v2.name, 'Ana');
+  for (const junk of [null, 42, {}, { trips: 'x' }, 'text']) assert.throws(() => S.parseBackup(junk, []), /not a Pintu backup/);
+});
+
+// --- api/photo.js guards -------------------------------------------------------
+test('photo API: allowed hosts (built-in + PHOTO_ALLOWED_HOSTS) and per-IP limit', () => {
+  const T = require('../api/photo.js')._test;
+  assert(T.hostAllowed('pintu-nyc.vercel.app') && T.hostAllowed('localhost:8133'));
+  assert(!T.hostAllowed('evil.example') && !T.hostAllowed(''));
+  process.env.PHOTO_ALLOWED_HOSTS = 'pintu.nyc, WWW.Pintu.nyc';
+  assert(T.hostAllowed('pintu.nyc') && T.hostAllowed('www.pintu.nyc') && !T.hostAllowed('x.pintu.nyc'));
+  delete process.env.PHOTO_ALLOWED_HOSTS;
+  T.hits.clear();
+  const t0 = 1e12;
+  for (let i = 0; i < T.RATE_MAX; i++) assert(!T.rateLimited('1.2.3.4', t0 + i));
+  assert(T.rateLimited('1.2.3.4', t0 + 100), 'over the limit');
+  assert(!T.rateLimited('5.6.7.8', t0 + 100), 'other IPs unaffected');
+  assert(!T.rateLimited('1.2.3.4', t0 + 10 * 60 * 1000 + 1), 'window resets');
+});
+
+(async () => {
+  for (const [name, fn] of asyncTests) {
+    try { await fn(); console.log('ok   ' + name); }
+    catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + e.message); }
+  }
+  console.log(failed ? `\n${failed} failed` : '\nall passed');
+  process.exit(failed ? 1 : 0);
+})();

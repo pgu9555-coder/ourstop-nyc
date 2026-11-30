@@ -77,16 +77,44 @@
       { room_code: code, person_id: personId, venue_id: venue.id, venue: venue, vote: vote },
       { onConflict: 'person_id,venue_id' }));
   };
+  // Realtime only sends changes while the socket is up, so anything that happened
+  // while it was down (phone asleep, wifi drop) would be missed. Reload the room
+  // whenever the channel comes back (SUBSCRIBED after the first time) or reports
+  // trouble; realtime-js rejoins by itself after CHANNEL_ERROR / TIMED_OUT, but
+  // a CLOSED channel stays closed, so rebuild it with a growing delay.
   CloudStore.prototype.subscribe = function (code, onChange) {
-    var ch = this.db.channel('room-' + code);
-    ['rooms', 'people', 'votes'].forEach(function (kind) {
-      ch.on('postgres_changes',
-        { event: '*', schema: 'public', table: T[kind], filter: (kind === 'rooms' ? 'code' : 'room_code') + '=eq.' + code },
-        function () { onChange(); });
-    });
-    ch.subscribe();
-    var db = this.db;
-    return function () { db.removeChannel(ch); };
+    var db = this.db, ch = null, stopped = false, joinedOnce = false, retryTimer = 0, delay = 2000;
+    function join() {
+      ch = db.channel('room-' + code);
+      ['rooms', 'people', 'votes'].forEach(function (kind) {
+        ch.on('postgres_changes',
+          { event: '*', schema: 'public', table: T[kind], filter: (kind === 'rooms' ? 'code' : 'room_code') + '=eq.' + code },
+          function () { onChange(); });
+      });
+      var mine = ch;
+      ch.subscribe(function (status) {
+        if (stopped || mine !== ch) return;
+        if (status === 'SUBSCRIBED') {
+          delay = 2000;
+          if (joinedOnce) onChange();     // back after a drop: catch up on what we missed
+          joinedOnce = true;
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          onChange();
+        } else if (status === 'CLOSED') {
+          onChange();
+          clearTimeout(retryTimer);
+          retryTimer = setTimeout(function () {
+            if (stopped || mine !== ch) return;
+            ch = null;                     // so the CLOSED this removal fires is ignored
+            db.removeChannel(mine);
+            join();
+          }, delay);
+          delay = Math.min(delay * 2, 60000);
+        }
+      });
+    }
+    join();
+    return function () { stopped = true; clearTimeout(retryTimer); if (ch) db.removeChannel(ch); };
   };
 
   // ---------------------------------------------------------------- local
@@ -185,5 +213,39 @@
   // Demo rooms always live here, whatever the config says (see storeFor in app.js).
   function createLocalStore() { return new LocalStore(); }
 
-  root.PintuStore = { createStore: createStore, createLocalStore: createLocalStore, newCode: newCode };
+  /**
+   * Restore a "Backup & restore" file (already JSON.parsed) onto this browser's trips list.
+   * Accepts v1 (a bare array of trips) and v2 ({app, version:2, trips, me:{CODE: personId}, name}).
+   * `current` is the trips list now; `knownMe(code)` says whether this browser already knows who
+   * you are in that room (those are never overwritten). Pure: returns what to write, or throws
+   * when the file isn't a Pintu backup.
+   * -> {trips, added, me: {CODE: id to set}, name: string|null}
+   */
+  function parseBackup(data, current, knownMe) {
+    var incoming = Array.isArray(data) ? data : (data && data.trips);
+    if (!Array.isArray(incoming)) throw new Error('not a Pintu backup');
+    var CODE = /^[A-Z0-9]{6}$/, byCode = {}, added = 0;
+    (current || []).forEach(function (t) { if (t && t.code) byCode[t.code] = t; });
+    incoming.forEach(function (t) {
+      if (!t || typeof t.code !== 'string' || !CODE.test(t.code)) return;
+      var cur = byCode[t.code], last = typeof t.lastOpened === 'number' ? t.lastOpened : 0;
+      if (!cur) added++;
+      if (!cur || last > (cur.lastOpened || 0)) {
+        byCode[t.code] = { code: t.code, name: String(t.name || 'Trip').slice(0, 60),
+          kind: t.kind === 'ledger' ? 'ledger' : 'meetup', lastOpened: last };
+      }
+    });
+    var trips = Object.keys(byCode).map(function (k) { return byCode[k]; })
+      .sort(function (a, b) { return (b.lastOpened || 0) - (a.lastOpened || 0); }).slice(0, 200);
+    var ids = (!Array.isArray(data) && data.me && typeof data.me === 'object') ? data.me : {}, me = {};
+    Object.keys(ids).forEach(function (code) {
+      var id = ids[code];
+      if (!CODE.test(code) || typeof id !== 'string' || !id || id.length > 64 || (knownMe && knownMe(code))) return;
+      me[code] = id;
+    });
+    var name = (!Array.isArray(data) && typeof data.name === 'string' && data.name.trim()) ? data.name.trim().slice(0, 40) : null;
+    return { trips: trips, added: added, me: me, name: name };
+  }
+
+  root.PintuStore = { createStore: createStore, createLocalStore: createLocalStore, newCode: newCode, parseBackup: parseBackup };
 })(window);

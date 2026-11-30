@@ -109,7 +109,63 @@
     return { total: total, balances: bal, transfers: transfers, orphaned: orphaned };
   }
 
+  /**
+   * Where a room's ledger came from: 'ledger' (made by the Trip ledger tool), 'meetup' (a meetup
+   * room that started recording expenses), or null when the room has no ledger. Rooms from before
+   * `origin` existed: a ledger with no meeting point is ledger-only.
+   */
+  function originOf(room) {
+    var b = room && room.bill;
+    if (!b || b.kind !== 'ledger') return null;
+    if (b.origin === 'ledger' || b.origin === 'meetup') return b.origin;
+    return room.meet ? 'meetup' : 'ledger';
+  }
+
+  /**
+   * Three-way merge for a ledger save, so two people saving at once don't silently wipe each
+   * other's changes. `base` is the ledger this browser last loaded, `local` is what it wants to
+   * save (base plus this one change), `server` is the copy re-read just before writing (null if
+   * the read failed). All are {expenses:[{id,...}], paid:{key:true}}.
+   *  - An expense in base but not in local was deleted by this save: dropped everywhere.
+   *  - An expense this save added or edited (differs from base): local version wins.
+   *  - Anything else comes from the server, so others' new expenses, edits, deletions survive.
+   *  - paid: the server's map, with only the keys this save toggled set to local's value.
+   * Best-effort only: still read-then-write, so a save landing between the read and the write
+   * can be lost, and edits to the same expense are last-writer-wins. The real fix is a
+   * server-side merge RPC (lockdown branch).
+   */
+  function mergeLedger(base, local, server) {
+    var key = function (list) {
+      var m = {};
+      (list || []).forEach(function (e) { if (e && e.id) m[e.id] = e; });
+      return m;
+    };
+    base = base || {}; local = local || {};
+    if (!server) return { expenses: (local.expenses || []).slice(), paid: Object.assign({}, local.paid) };
+    var B = key(base.expenses), Lc = key(local.expenses), out = [], seen = {};
+    var changed = function (id) { return !B[id] || JSON.stringify(B[id]) !== JSON.stringify(Lc[id]); };
+    (server.expenses || []).forEach(function (e) {
+      if (!e || !e.id || seen[e.id]) return;
+      seen[e.id] = true;
+      if (B[e.id] && !Lc[e.id]) return;                    // deleted by this save
+      out.push(Lc[e.id] && changed(e.id) ? Lc[e.id] : e);
+    });
+    (local.expenses || []).forEach(function (e) {
+      if (!e || !e.id || seen[e.id]) return;
+      seen[e.id] = true;
+      if (B[e.id] && !changed(e.id)) return;               // someone else deleted it; we didn't touch it
+      out.push(e);
+    });
+    var paid = Object.assign({}, server.paid), bp = base.paid || {}, lp = local.paid || {};
+    Object.keys(Object.assign({}, bp, lp)).forEach(function (k) {
+      if (!!bp[k] === !!lp[k]) return;                     // not toggled by this save
+      if (lp[k]) paid[k] = true; else delete paid[k];
+    });
+    return { expenses: out, paid: paid };
+  }
+
   var api = { NYC_TAX: NYC_TAX, allocate: allocate, expenseTotal: expenseTotal, settle: settle,
+    originOf: originOf, mergeLedger: mergeLedger,
     money: money, parseMoney: parseMoney, parseTipPct: parseTipPct, venmoLink: venmoLink };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PintuSplit = api;
