@@ -2363,7 +2363,7 @@
     'undo': function () { undoVote(); },
     'nudge': function (t) {
       var p = peopleList()[personIndex(t.dataset.id)];
-      if (p) shareInvite('Nudge ' + p.name + ':');
+      if (p) shareInvite('Hey ' + p.name + ', your turn to swipe — open this:');
     },
     'copy-link': function (t) { copyInvite(t); },
     'share': function () { shareInvite(); },
