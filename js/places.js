@@ -68,7 +68,9 @@
     var both = await Promise.all([
       fetch('data/places/' + id + '.json?v=3'),
       fetch('data/fun/' + id + '.json?v=1').catch(function () { return null; }),
+      loadChains(),
     ]);
+    var chainSet = both[2];
     var res = both[0];
     if (!res.ok) throw new Error('HTTP ' + res.status);
     var d = await res.json();
@@ -88,8 +90,6 @@
         // Added by build_extras.py from OpenStreetMap and the place's own website.
         hours: r[8] || '', website: safeUrl(r[9]), image: r[10] || '', book: safeUrl(r[11]), group: groupOf(r[2]) };
     });
-    // Places with a photo, then with hours, come first so the deck opens on
-    // the richest cards; distance order is kept within each group.
     // The city sometimes has two inspection records for one place; show it once.
     var seenName = {};
     list = list.filter(function (v) {
@@ -98,13 +98,45 @@
       seenName[k] = true;
       return true;
     });
-    list = list.concat(fun);
-    var rank = function (v) { return v.image ? 0 : v.hours ? 1 : 2; };
-    list = list.map(function (v, i) { return [v, i]; })
-      .sort(function (a, b) { return rank(a[0]) - rank(b[0]) || a[1] - b[1]; })
-      .map(function (x) { return x[0]; });
+    // Richest cards first, chains last (see orderVenues).
+    list = orderVenues(list.concat(fun), chainSet);
     cache[key] = list;
     return list;
+  }
+
+  /** Chain-matching key; same as chain_key() in scripts/build_places.py:
+   *  "CHIPOTLE MEXICAN GRILL #2134" -> "chipotle mexican grill". */
+  function chainKey(name) {
+    return String(name == null ? '' : name).toLowerCase().replace(/['\u2019]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ').trim().replace(/(\s+\d+)+$/, '');
+  }
+
+  // data/chains.json (written by build_places.py): names at 8+ NYC addresses.
+  // Fetched once per page load; a missing or broken file means no chains are marked.
+  var chainsPromise = null;
+  function loadChains() {
+    if (!chainsPromise) {
+      chainsPromise = Promise.resolve()
+        .then(function () { return fetch('data/chains.json?v=1'); })
+        .then(function (r) { return r.ok ? r.json() : []; })
+        .then(function (a) { return new Set(Array.isArray(a) ? a : []); })
+        .catch(function () { return new Set(); });
+    }
+    return chainsPromise;
+  }
+
+  /** Deck order: places with a photo, then with hours, then the rest (all
+   *  non-chains), then every chain. Distance (input) order is kept within each
+   *  tier, and chains keep it among themselves. Sets v.chain on each venue
+   *  (night-out entries are never chains) and returns a new array. */
+  function orderVenues(list, chainSet) {
+    var set = chainSet || new Set();
+    var rank = function (v) { return v.chain ? 3 : v.image ? 0 : v.hours ? 1 : 2; };
+    return (list || []).map(function (v, i) {
+      v.chain = v.kind !== 'fun' && set.has(chainKey(v.name));
+      return [v, i];
+    }).sort(function (a, b) { return rank(a[0]) - rank(b[0]) || a[1] - b[1]; })
+      .map(function (x) { return x[0]; });
   }
 
   async function venues(lat, lon, kind, radius, stationId) {
@@ -252,5 +284,5 @@
 
   root.PintuPlaces = { geocode: geocode, venues: venues, googleMapsLink: googleMapsLink, safeUrl: safeUrl, KINDS: KINDS,
     GROUPS: GROUPS, SUB_LABEL: SUB_LABEL, NOT_MEALS: NOT_MEALS, GROUP_OF: GROUP_OF, groupOf: groupOf, topGroup: topGroup,
-    dataUpdatedHTML: dataUpdatedHTML };
+    dataUpdatedHTML: dataUpdatedHTML, chainKey: chainKey, orderVenues: orderVenues };
 })(window);

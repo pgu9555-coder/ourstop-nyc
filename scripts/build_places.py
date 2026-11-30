@@ -10,6 +10,13 @@ for "still open"; each keeps its most recent letter grade.
 
 Usage:
     python3 nyc/scripts/build_places.py nyc/data/subway.json nyc/data/places
+    python3 nyc/scripts/build_places.py --chains-only nyc/data/places
+
+Also writes data/chains.json (next to the places folder): a sorted list of
+chain_key() names found at CHAIN_MIN distinct addresses citywide. The app
+moves those to the back of the deck (it keeps them: some people want Shake
+Shack). --chains-only rebuilds just that file from existing places files,
+which only hold places near a stop, so it undercounts a little.
 
 Each file: {"s": "<station id>", "g": "YYYY-MM-DD",
             "p": [[camis, name, cuisine, address, grade, lat, lon, meters], ...]}
@@ -69,6 +76,9 @@ SKIP_NAME = re.compile(r"\b(starbucks|dunkin|mcdonald|subway|burger king|wendy'?
 # Metrograph" is a real restaurant, hence the lookbehind.)
 NON_PUBLIC = re.compile(r"\b(dining hall|residence hall|banquet kitchen|faculty (kitchen|club)|dorm|"
                         r"student center|s(enio)?r\.? living)\b|(?<!the )\bcommissary\b", re.I)
+CHAIN_MIN = 8           # distinct addresses citywide that make a name a chain
+# Generic names many unrelated places share; never treated as chains.
+CHAIN_EXCLUDE = {"cafe", "happy garden", "deli", "pizza", "restaurant", "diner", "bakery", "coffee shop", "grill", "kitchen", "cafeteria", "bar"}
 SMALL = {"and", "of", "the", "de", "la", "del", "a", "on", "at", "in"}
 
 
@@ -114,6 +124,43 @@ def title(s):
     return re.sub(r"\bMc([a-z])", lambda m: "Mc" + m.group(1).upper(), out)
 
 
+def chain_key(name):
+    """Name with store numbers and punctuation removed: "CHIPOTLE MEXICAN GRILL #2134"
+    -> "chipotle mexican grill". Keep in sync with chainKey in js/places.js."""
+    s = (name or "").lower().replace("'", "").replace("\u2019", "")
+    s = re.sub(r"[^a-z0-9]+", " ", s).strip()
+    return re.sub(r"(\s+\d+)+$", "", s)
+
+
+def write_chains(rows, path):
+    """rows: [camis, name, cuisine, address, ...]. Writes the sorted chain names."""
+    addrs = defaultdict(set)
+    for r in rows:
+        k = chain_key(r[1])
+        if k:
+            addrs[k].add((r[3] or "").lower())
+    chains = sorted(k for k, a in addrs.items() if len(a) >= CHAIN_MIN and k not in CHAIN_EXCLUDE)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(chains, f, indent=0, ensure_ascii=False)
+        f.write("\n")
+    print(f"chains={len(chains)} -> {path}", file=sys.stderr)
+    return chains
+
+
+def chains_path(out_dir):
+    return os.path.join(os.path.dirname(os.path.normpath(out_dir)) or ".", "chains.json")
+
+
+def chains_only(places_dir):
+    by_camis = {}
+    for fn in sorted(os.listdir(places_dir)):
+        if fn.endswith(".json"):
+            with open(os.path.join(places_dir, fn), encoding="utf-8") as f:
+                for r in json.load(f)["p"]:
+                    by_camis[r[0]] = r
+    write_chains(by_camis.values(), chains_path(places_dir))
+
+
 def haversine_m(lat1, lon1, lat2, lon2):
     r = math.pi / 180
     a = (math.sin((lat2 - lat1) * r / 2) ** 2 +
@@ -122,6 +169,8 @@ def haversine_m(lat1, lon1, lat2, lon2):
 
 
 def main(argv):
+    if len(argv) == 3 and argv[1] == "--chains-only":
+        return chains_only(argv[2])
     if len(argv) != 3:
         sys.exit(__doc__)
     with open(argv[1], encoding="utf-8") as f:
@@ -163,6 +212,8 @@ def main(argv):
     places = [p["row"] for p in places.values()]
     if len(places) < 4000:
         sys.exit(f"Only {len(places)} places came back; the dataset or query probably changed. Not writing output.")
+
+    write_chains(places, chains_path(out_dir))
 
     grid = defaultdict(list)
     for p in places:

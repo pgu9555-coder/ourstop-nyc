@@ -364,5 +364,46 @@ test('station boroughs: known stops land on the right side', () => {
   assert.strictEqual(b('Seneca Av'), 'Queens');
 });
 
+// --- chains go to the back of the deck ---------------------------------------
+const placesJs = () => {
+  const fs = require('fs'), vm = require('vm');
+  const ctx = { window: { PintuSubway: {} } }; ctx.window.window = ctx.window;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/places.js'), 'utf8'), ctx.window);
+  return ctx.window.PintuPlaces;
+};
+test('data/chains.json lists the big chains and not one-off places', () => {
+  const chains = require('../data/chains.json');
+  assert(Array.isArray(chains) && chains.length > 20 && chains.length < 400, String(chains.length));
+  assert.deepStrictEqual(chains, [...chains].sort());
+  for (const c of ['chipotle mexican grill', 'kennedy fried chicken', 'sweetgreen', 'shake shack']) assert(chains.includes(c), c);
+  for (const c of ['tijuana nites', 'claudys kitchen', 'katzs delicatessen', 'peter luger steak house']) assert(!chains.includes(c), c);
+});
+test('chainKey matches build_places.py chain_key (every chain name occurs in the data)', () => {
+  const P = placesJs(), fs = require('fs'), dir = path.join(__dirname, '../data/places'), keys = new Set();
+  for (const f of fs.readdirSync(dir)) for (const r of require(path.join(dir, f)).p) keys.add(P.chainKey(r[1]));
+  const missing = require('../data/chains.json').filter((c) => !keys.has(c));
+  assert(!missing.length, missing.join(', '));
+  assert.strictEqual(P.chainKey('CHIPOTLE MEXICAN GRILL #2134'), 'chipotle mexican grill');
+  assert.strictEqual(P.chainKey("Joe's Pizza 3"), 'joes pizza');
+  assert.strictEqual(P.chainKey('7th Street Burger'), '7th street burger');
+});
+test('orderVenues: photo, hours, rest, then chains; distance order kept', () => {
+  const P = placesJs();
+  const v = (name, extra) => Object.assign({ name, kind: 'restaurant', image: '', hours: '' }, extra);
+  const list = [
+    v('Chipotle Mexican Grill #12', { image: 'https://x/a.jpg' }),
+    v('Tiny Trattoria'),
+    v('Shake Shack', { hours: 'Mo-Su 11:00-22:00' }),
+    v('Hours Place', { hours: 'Mo-Su 11:00-22:00' }),
+    v('Photo Place', { image: 'https://x/b.jpg' }),
+    v('Other Place'),
+  ];
+  const out = P.orderVenues(list, new Set(['chipotle mexican grill', 'shake shack']));
+  assert.deepStrictEqual(out.map((x) => x.name),
+    ['Photo Place', 'Hours Place', 'Tiny Trattoria', 'Other Place', 'Chipotle Mexican Grill #12', 'Shake Shack']);
+  assert.deepStrictEqual(out.map((x) => x.chain), [false, false, false, false, true, true]);
+  assert.strictEqual(P.orderVenues(list, null).length, 6, 'no chain list keeps every place');
+});
+
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);
