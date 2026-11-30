@@ -307,7 +307,7 @@
 
   // ------------------------------------------------------------ info pages: privacy, terms, contact
   // Plain text pages. Static copy only; nothing here reads or sends room data.
-  var LAST_UPDATED = 'November 12, 2026';
+  var LAST_UPDATED = 'November 30, 2026';
   function infoScreen(title, body) {
     document.title = title + ' · Pintu';
     show('<main class="screen">' + topbar(title, '#/') +
@@ -329,6 +329,8 @@
     infoScreen('Privacy', updatedLine() +
       infoCard('The short version',
         '<p>Pintu has no accounts and no sign-in. It keeps what a group types into a meetup or ledger room, so the room works for everyone in it. Anyone with the room code can open that room.</p>') +
+      infoCard('Who runs this',
+        '<p>Pintu NYC is an independent student project based in New York; contact: the address on the <a href="#/contact">Contact page</a>.</p>') +
       infoCard('What a room stores',
         '<p>A room holds only what the group adds while planning:</p>' +
         infoList([
@@ -373,6 +375,8 @@
           '<b>My trips:</b> Pintu has no button to clear this list yet. Clearing this site\'s data in your browser settings removes My trips, your name and everything else saved on this phone.',
           '<b>A whole room:</b> there is no button to delete a room yet. To empty one, remove its people and expenses; that removes their starting points, votes and ledger entries.',
         ])) +
+      infoCard('Not for children under 13',
+        '<p>Pintu is not meant for children under 13, and we don\'t knowingly collect information from them. If you think a child has added information to a room, ask the room to remove it or tell us via the Contact page.</p>') +
       infoCard('What not to put in a room',
         '<p>Rooms are for planning meetups and splitting bills. Don\'t add passwords, bank details, health information or anything you wouldn\'t share in a group chat.</p>') +
       infoCard('Changes',
@@ -383,13 +387,16 @@
   function renderTerms() {
     infoScreen('Terms', updatedLine() +
       infoCard('Using Pintu',
-        '<p>Pintu is a free tool for finding a fair meetup spot, choosing food and splitting bills. By using it you agree to these terms. If you don\'t agree, please don\'t use it.</p>') +
+        '<p>Pintu is a free tool for finding a fair meetup spot, choosing food and splitting bills. By using it you agree to these terms. If you don\'t agree, please don\'t use it.</p>' +
+        '<p>Pintu NYC is an independent student project based in New York. You can reach us at the address on the <a href="#/contact">Contact page</a>.</p>') +
       infoCard('The service as it is',
         '<p>Pintu is provided free of charge and "as is", without warranties of any kind. We may change, pause or stop it at any time. To the extent the law allows, we are not responsible for losses from using it, including missed trains, wrong information or disagreements about money.</p>') +
       infoCard('Subway times are estimates',
         '<p>Travel times are based on MTA schedules, not live service, and don\'t reflect delays, closures or planned work. Always check the MTA before you go.</p>') +
       infoCard('Restaurant information',
         '<p>Hours, cuisine and website details come from OpenStreetMap and NYC Open Data. They may be out of date or wrong, so check with the place before you go.</p>') +
+      infoCard('Bars, clubs and age rules',
+        '<p>Bars and clubs are shown with a 21+ tag. You\'re responsible for age rules: check the venue\'s policy and bring ID.</p>') +
       infoCard('Money',
         '<p>Ledger totals and who-pays-whom are there to help you add things up. People settle up with each other themselves. Pintu never holds, moves or handles money. A Venmo link only opens Venmo with the amount and note filled in, and you confirm the payment there.</p>') +
       infoCard('Rooms and what you add',
@@ -403,6 +410,8 @@
           'Map tiles: © OpenStreetMap contributors; backup tiles © Esri.',
           'Restaurant inspection data: NYC DOHMH, via NYC Open Data.',
         ])) +
+      infoCard('Governing law',
+        '<p>These terms are governed by the laws of the State of New York.</p>') +
       infoCard('Changes',
         '<p>We may update these terms. The date at the top shows the latest version.</p>') +
       infoLinks());

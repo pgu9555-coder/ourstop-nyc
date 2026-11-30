@@ -1,150 +1,202 @@
 # Pintu NYC
 
-The fair place to meet in New York. Everyone adds where they're coming from;
-Pintu finds the subway stop where nobody's trip is long, the group swipes on
-places nearby, and the bill gets split with NYC tax, tip and Venmo links.
+![Pintu NYC: the fair place to meet in New York](img/share.png)
 
-Plain HTML/CSS/JS — no build step. Open it from any static web server.
+**Live:** https://pintu-nyc.vercel.app
 
-## What's here
+Pintu NYC finds the fair place to meet in New York. Everyone in the group adds
+where they're coming from, and Pintu uses real MTA subway schedules to find the
+stop where nobody's trip is too long. Then the group swipes on restaurants and
+things to do near that stop. When everyone likes the same place, it's a match.
+Afterwards a trip ledger splits the bill, with NYC sales tax, tip and Venmo
+links. It's free, there are no accounts, and a room is just a 6-character code
+you share with friends.
 
-| Path | What it is |
-|---|---|
-| `index.html`, `css/app.css`, `js/app.js` | The app (screens and routes below) |
-| `design/v1/*.html` | Approved screen mockups (390px) the app is built to match; see `design/v1/README.md` |
-| `js/subway.js` | Travel-time engine: walk + wait + ride + transfers, fairest-stop ranking |
-| `js/split.js` | Bill math in integer cents: the per-stop split (`compute`) and the trip ledger's `settle()` (who pays whom, always adds up exactly) |
-| `js/places.js` | Free address search (Nominatim) and nearby places (Overpass), both OpenStreetMap |
-| `js/store.js` | Supabase real-time rooms, or local mode when no keys are set |
-| `js/config.js` | Your Supabase URL and anon key, `CONTACT_EMAIL` for the Contact page, and `GOOGLE_PHOTOS` (off; see below) |
-| `js/art.js` | Drawn pictures for place cards without a photo: one per food group and per Night out type |
-| `data/subway.json` | Station graph built from MTA schedules (57 KB) |
-| `data/venues.json` | Places to eat within ~10 min of each station (NYC DOHMH data) |
-| `scripts/build_venues.py` | Rebuilds `data/venues.json` from NYC Open Data |
-| `tests/run.js` | Travel-time, ranking and bill-split tests: `node nyc/tests/run.js` |
-| `scripts/build_subway.py` | Rebuilds `data/subway.json` from the MTA GTFS feed |
-| `supabase/schema.sql` | Tables, access policies and realtime setup |
-| `vendor/` | Leaflet 1.9.4 and supabase-js 2.45.4 (so nothing loads from a CDN) |
-| `img/`, `manifest.webmanifest` | App icon, favicon, iPhone home-screen icon and the 1200×630 link-preview image (`img/share.png`) |
+The app is plain HTML, CSS and JavaScript with no framework and no bundler.
+Data is prebuilt into static JSON files.
 
 ## Screens
 
-Each screen is a hash route in `js/app.js`. Back chevrons go to the parent route.
+Each screen is a hash route in `js/app.js` (see the route table at the top of
+that file). The approved 390px mockups the UI follows are in `design/v1/`.
 
-| Route | Screen | What it does |
-|---|---|---|
-| `#/` | Home | Hero with Start a meetup, quick tools, join a room by code (saves your name), Backup & restore, Privacy / Terms / Contact in the footer |
-| `#/meet` | Find the middle | Create a meetup room, or join one by code |
-| `#/r/CODE` | Where everyone's coming from | Leaving now or a date and time; each person's starting point (search or Locate); add a friend |
-| `#/r/CODE/spots` | Meetup spots | Map and the top three stops ranked by the longest trip; Meet here, then Pick food |
-| `#/r/CODE/food` | Pick a spot | Swipe or tap on nearby places (pass, random pick, like); filters for open-then and top cuisines; group picks |
-| `#/r/CODE/room` | Room code | Copy invite link or Share; who has given a starting point; a match banner when everyone likes a place |
-| `#/ledger` | Start a trip ledger | Trip name and your name, then a new room |
-| `#/r/CODE/ledger` | Trip ledger | People (names, Venmo handles), Expenses (add or edit, split among, optional NYC tax + tip), Settle up (balances, copy summary); Venmo links and Paid toggles |
-| `#/spin` | Who pays · Spinner | A wheel with one slice per person; local only, remembers its people |
-| `#/trips` | My trips | Rooms this browser has opened, This week / Earlier, Meetups and Ledgers filters, Live pill, and what you get or owe on each ledger |
-| `#/privacy` | Privacy | Plain-English: what a room stores and where, what stays on the phone, location, outside services, deleting data. Dated "Last updated" |
-| `#/terms` | Terms | Short terms: free as-is service, estimates not live service, restaurant data may be wrong, money is settled by people (Pintu never handles it), not affiliated with the MTA, NYC, OpenStreetMap, OpenTable, Resy or Venmo, data credits |
-| `#/contact` | Contact | "Email us" (`mailto:`, subject "Pintu NYC feedback") when `CONTACT_EMAIL` is set, otherwise "Contact details coming soon"; what to include; links to Privacy and Terms |
+| Route | Screen |
+|---|---|
+| `#/` | Home: start a meetup, quick tools, join a room by code, Backup & restore |
+| `#/meet` | Create a meetup room or join one by code |
+| `#/r/CODE` | Where everyone's coming from: start points (search or Locate), leaving now or a set time |
+| `#/r/CODE/spots` | Meetup spots: map plus the three fairest stops |
+| `#/r/CODE/food` | Pick a spot: swipe on places near the chosen stop (food groups, "Open then", Night out) |
+| `#/r/CODE/room` | Room code, invite link, who has joined, the match banner |
+| `#/ledger` | Start a trip ledger |
+| `#/r/CODE/ledger` | Trip ledger: people, expenses, NYC tax + tip, settle up, Venmo links |
+| `#/spin` | Who pays: a spinner, kept on this phone |
+| `#/trips` | My trips: rooms this browser has opened |
+| `#/privacy`, `#/terms`, `#/contact` | Privacy, Terms and Contact |
 
-Trips are saved on this phone (`localStorage`, key `pintu_trips_v1`). Backup & restore
-downloads that list as JSON and restores it, merging by room code. The rooms themselves
-live in Supabase when it is configured, or only in this browser in local mode.
+## How the fair stop is computed
 
-Ledger data lives in each room's `bill` column as
-`{kind: 'ledger', expenses: [{id, title, cents, payerId, among, taxTip, tipPct}], paid: {'fromId>toId': true}}`,
-so no tables or columns were added.
+`js/subway.js` loads `data/subway.json`, a compact station graph built from the
+MTA subway GTFS feed, with separate service for weekday, weekend, evening and
+late-night periods. For each person it finds the fastest door-to-door trip to
+every station:
 
-## Run it locally
+- **walk** to a nearby station (straight-line distance x 1.3 for the street
+  grid, at about 80 m a minute);
+- **wait** for the train: half the line's headway in that period, plus a minute;
+- **ride**: the median scheduled time of each hop;
+- **transfer**: MTA's transfer walking time plus the wait for the next line.
+
+Short trips may simply be walked. Then:
+
+1. Find the fairest stop: the one that **minimises the longest trip** in the group.
+2. Keep stops whose longest trip is within 5 minutes of that (widening to 10,
+   15 or 25 if needed) **and** that have at least 40 places to eat nearby.
+3. Rank those by liveliness (more places is better, up to 150) minus about one
+   step per 7 extra minutes on the longest trip.
+4. Return the top three, at least 900 m apart, so they are different neighbourhoods.
+
+Times are schedule-based estimates, not live service. Without place counts the
+app falls back to ranking by time alone.
+
+## Code layout
+
+| Path | What it is |
+|---|---|
+| `index.html`, `css/app.css`, `js/app.js` | The app shell and every screen |
+| `js/subway.js` | Travel-time engine and fair-stop ranking |
+| `js/split.js` | Bill math in integer cents (`compute`, and `settle()` for who pays whom) |
+| `js/places.js` | Place data loading, food groups, address search (Nominatim) and a fallback Overpass lookup |
+| `js/hours.js` | Opening-hours parsing ("open then") |
+| `js/store.js` | Supabase real-time rooms, or local mode when no keys are set |
+| `js/art.js` | Line drawings for place cards that have no photo |
+| `js/config.js` | Supabase URL and anon key, `CONTACT_EMAIL`, `GOOGLE_PHOTOS` switch |
+| `api/photo.js` | Optional serverless Google Places photo lookup (off; see below) |
+| `data/subway.json` | Station graph from MTA GTFS |
+| `data/venues.json` | Places-to-eat counts per station (used by the ranking) |
+| `data/places/<stop>.json` | Restaurants near each stop |
+| `data/fun/<stop>.json` | Night out: bars, karaoke, games, shows, clubs near each stop |
+| `data/chains.json` | Chain names, moved to the back of the deck |
+| `data/meta.json` | Build date and counts shown in the footer |
+| `scripts/` | Data builders (Python, standard library only) and `build-dist.cjs` |
+| `supabase/schema.sql` | Tables, access policies and realtime setup |
+| `tests/run.js` | Tests for travel times, ranking, bill split, hours and data shape |
+| `vendor/` | Leaflet 1.9.4 and supabase-js 2.45.4, served locally (no CDN) |
+
+## Data pipeline
+
+Places are refreshed monthly by `.github/workflows/places-data.yml` (GitHub
+Actions, on the 3rd of each month and whenever a builder script changes). It runs:
 
 ```bash
-cd nyc
-python3 -m http.server 8000
-# open http://localhost:8000
+python3 scripts/build_places.py data/subway.json data/places   # NYC DOHMH places + data/chains.json
+python3 scripts/build_extras.py data/places                    # hours, websites, booking links, photos (OSM, Wikidata, sites)
+python3 scripts/build_fun.py data/subway.json data/fun         # Night out from OpenStreetMap
+python3 scripts/build_meta.py data                             # data/meta.json
+node tests/run.js
 ```
 
-With `js/config.js` empty it runs in **local mode**: rooms live in that one
-browser, and tabs of it sync live — fine for a demo.
+and commits the changed data as `pintu-data-bot`. If OpenStreetMap's Overpass
+service is down, the previous hours, photos and websites are kept (marked
+"stale") and the workflow opens a "Monthly data refresh failed" issue.
+`build_extras.py` and `build_fun.py` take `--offline` to test that fallback.
 
-The Privacy and Terms pages hold the copy shown to users; keep them in step with
-what the code does (they are checked against it, not against the mockups). Set
-`CONTACT_EMAIL` in `js/config.js` to turn on the Contact page's email button.
+Photos come, first found wins, from the OpenStreetMap place's `image` /
+`wikimedia_commons` tag, its Wikidata image, then the place's own website
+(share image and large images). Logos, menus and flat graphics are dropped.
 
-## Turn on real-time rooms (Supabase)
-
-1. Create a free project at supabase.com.
-2. SQL Editor → New query → paste `supabase/schema.sql` → Run.
-3. Project Settings → API → copy the **Project URL** and the **anon public** key
-   into `js/config.js`.
-
-Rooms work like a shared link: anyone with the 6-character code can read and
-edit that room, without signing in. That's the same trade-off as the Chinese
-version's open `rooms` collection; add Supabase Auth later if you need more.
-
-## Deploy
-
-Any static host works. Fastest: drag the `nyc` folder onto
-https://app.netlify.com/drop. Vercel, Cloudflare Pages and GitHub Pages also work.
-
-## Refresh the subway data
-
-MTA publishes new schedules a few times a year (current data is valid through
-the date shown in the app footer).
+The subway graph and the per-station counts change rarely and are rebuilt by hand:
 
 ```bash
 curl -O https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip
 unzip gtfs_subway.zip -d gtfs
-python3 nyc/scripts/build_subway.py gtfs nyc/data/subway.json
+python3 scripts/build_subway.py gtfs data/subway.json
+python3 scripts/build_venues.py data/subway.json data/venues.json
 ```
 
-## How "fair" is calculated
+## Data sources and licences
 
-For each person, Pintu finds the fastest trip to every station: walk to a
-nearby station, wait (half the line's midday headway plus a minute), ride,
-and transfer (MTA transfer walking time plus the next line's wait). Short
-trips may be walked instead.
+- **Restaurants:** NYC DOHMH Restaurant Inspection Results, via NYC Open Data
+  (dataset `43nn-pn8j`), published under the NYC Open Data terms of use.
+- **Hours, websites, Night out places, address search, map tiles:**
+  © OpenStreetMap contributors, available under the
+  [Open Database License (ODbL)](https://www.openstreetmap.org/copyright).
+  Address search uses Nominatim; backup map tiles are © Esri.
+- **Some photos:** Wikidata (CC0 data) and Wikimedia Commons (each file under
+  its own licence, as shown on Commons). Other photos are loaded from each
+  place's own website and belong to their owners.
+- **Subway schedules:** MTA GTFS static feed, under the MTA's developer terms.
 
-Then Pintu looks for stops that are fair **and** worth going to:
+Pintu is not affiliated with the MTA, the City of New York, OpenStreetMap,
+OpenTable, Resy or Venmo.
 
-1. Find the fairest possible stop (shortest longest-trip in the group).
-2. Keep stops whose longest trip is within 5 minutes of that (widening to
-   10, 15, 25 if needed) and that have at least 40 places to eat nearby.
-3. Rank those by liveliness — more places is better, but past 150 a stop
-   is "lively enough" — minus about one step per 7 extra minutes.
-4. Keep the top three at least 900 m apart so they're different neighborhoods.
+## Privacy
 
-So two friends in LIC and Forest Hills get Jackson Heights, not a quiet
-stop that happens to be a minute fairer, and not Midtown. Without
-`data/venues.json` the app falls back to time-only ranking. Times are
-schedule-based estimates, not live service.
+No accounts, no sign-in, no ads, no analytics, no tracking scripts and no
+cookies. Location is read only when you tap Locate. A room holds what the group
+types into it (names, starting points, optional Venmo handles, votes and
+expenses); My trips and your name stay in this browser's local storage. The
+full, plain-English policy is the in-app Privacy page (`#/privacy`), and it is
+kept in step with what the code actually does.
 
-## Refresh the restaurant counts
+## Run it locally
 
 ```bash
-python3 nyc/scripts/build_venues.py nyc/data/subway.json nyc/data/venues.json
+python3 -m http.server 8000
+# open http://localhost:8000
 ```
 
-Needs network access to data.cityofnewyork.us.
+No build step is needed to develop. `npm run vercel-build` only copies the site
+into `dist/` for Vercel (`scripts/build-dist.cjs`).
 
-## Data and credits
+`js/config.js` holds the Supabase project URL and **anon** key (safe to ship in
+a browser; never put a service-role key there). Empty both values to run in
+**local mode**: rooms live only in that browser, and its tabs sync live, which
+is enough to try everything.
 
-- Subway schedules: MTA GTFS (public).
-- Restaurant counts: NYC DOHMH Restaurant Inspection Results (NYC Open Data).
-- Map tiles: © OpenStreetMap contributors (tile.openstreetmap.org).
-- Addresses and places: OpenStreetMap via Nominatim and Overpass. Both are
-  free, rate-limited public services; switch to a paid provider (or your own
-  instance) before heavy traffic.
+Run the tests:
 
-## Place photos
+```bash
+node tests/run.js
+```
 
-`scripts/build_extras.py` finds a photo for each place, first found wins: the
-OpenStreetMap place's `image` / `wikimedia_commons` tag, its Wikidata image,
-then its own website (share image, JSON-LD images, large `<img>`s). It keeps a
-picture only if it is a real, wide photo our site may load: logos, menus,
-"coming soon" graphics and flat PNGs are dropped. Cards without one show a
-drawing for their cuisine (`js/art.js`).
+## Real-time rooms (Supabase)
 
-Google Maps photos for the rest are switched off (`GOOGLE_PHOTOS: false`). To
-turn them on: restore `api/photo.js` (removed in 94c02c8 because it broke the
-Vercel build: check that build's log first), set `GOOGLE_PLACES_KEY` in Vercel,
-then set `GOOGLE_PHOTOS: true`. Google bills each photo shown.
+1. Create a Supabase project.
+2. SQL Editor: run `supabase/schema.sql` (tables `meet_rooms`, `meet_people`,
+   `meet_votes`, policies and realtime).
+3. Put the Project URL and anon public key in `js/config.js`.
+
+**Known limitation:** the current policies in `schema.sql` allow the anon key to
+read every room, not just the one whose code you have. A lockdown migration
+that limits reads to a known room code is **pending**; until it is applied,
+treat rooms as shareable, not private. The Privacy page says this too.
+
+## Optional: Google Maps photos
+
+`api/photo.js` can look up a Google Places photo for cards without one. It is
+off (`GOOGLE_PHOTOS: false` in `js/config.js`). Turning it on needs a
+`GOOGLE_PLACES_KEY` environment variable in Vercel (Google bills each photo
+shown) and an update to the Privacy page.
+
+## Deploy
+
+Pushing to `main` deploys to Vercel (`vercel.json`: build command
+`npm run vercel-build`, output `dist/`). `vercel.json` sets a strict Content
+Security Policy, so any new outside domain must be added there too.
+
+## Contributing
+
+Issues and pull requests are welcome.
+
+- `node tests/run.js` must pass.
+- Keep the UI matching `design/v1/`, and keep the Privacy and Terms pages true
+  to what the code does.
+- Don't hand-edit `data/places`, `data/fun`, `data/chains.json` or
+  `data/meta.json`: data changes come from the monthly bot. To change the data,
+  change the builder in `scripts/`.
+- Never commit secrets; the browser only ever gets the Supabase anon key.
+
+## Licence
+
+[MIT](LICENSE) © 2026 Pintu NYC contributors. Data keeps its own licences (above).
