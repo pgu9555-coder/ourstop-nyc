@@ -508,6 +508,7 @@
       S.unsub = store.subscribe(code, refresh);
     }
     S.me = meFor(code);
+    if (r.name === 'where' && isLedgerRoom()) { location.replace('#/r/' + code + '/ledger'); return; }
     rememberTrip(code, S.data.room.name, S.data.room.bill && S.data.room.bill.kind === 'ledger' ? 'ledger' : 'meetup');
     render();
     refresh();
@@ -589,6 +590,7 @@
       '<section class="panel where-panel" aria-labelledby="whereTitle">' +
         '<div class="intro"><h2 class="screen-title" id="whereTitle">Where\'s everyone coming from?</h2>' +
         '<p>We\'ll find the subway stop where nobody\'s trip is long.</p></div>' +
+        inviteCardHTML() +
         '<div class="when-bar when-row" role="group" aria-label="When are you leaving?">' +
           '<span class="lead">' + icon('clock', 'sm') + 'Leaving</span>' +
           '<button type="button" class="chip" data-act="when-now" aria-pressed="' + t.isNow + '">Now</button>' +
@@ -615,6 +617,16 @@
     show(html);
     if (addingFriend) { var f = $('#addFriendForm input'); if (f) setTimeout(function () { f.focus(); }, 0); }
     S.addingFriend = false;
+  }
+
+  // A big, obvious way to bring friends in: the top-bar code pill alone was easy to miss.
+  function inviteCardHTML() {
+    var url = inviteUrl();
+    return '<div class="invite-card">' +
+      '<div class="invite-txt"><span class="invite-k">Invite friends · code <b class="num">' + esc(S.code) + '</b></span>' +
+        '<span class="invite-url">' + esc(url.replace(/^https?:\/\//, '')) + '</span></div>' +
+      '<button class="btn btn-primary" type="button" data-act="invite">' + icon('share', 'sm') + 'Invite friends</button>' +
+      '</div>';
   }
 
   function personCardHTML(p, i) {
@@ -1233,6 +1245,10 @@
     } else {
       seen = list.filter(function (v) { return myVotes[v.id] !== undefined; }).length;
       var queue = list.filter(function (v) { return myVotes[v.id] === undefined && matchesFood(v, filter, t); });
+      // Places friends already liked come first, so the group converges on a match;
+      // the list is already photo-first and by distance, which each tier keeps.
+      var friendLiked = function (v) { return tally[v.id] ? tally[v.id].yes.filter(function (id) { return id !== S.me; }).length : 0; };
+      queue = queue.filter(friendLiked).concat(queue.filter(function (v) { return !friendLiked(v); }));
       // Places that are closed at the planned time go to the back; the rest keep their order.
       queue = queue.filter(function (v) { return !isClosedAt(v, t); }).concat(queue.filter(function (v) { return isClosedAt(v, t); }));
       var picked = S.pickId && queue.find(function (v) { return v.id === S.pickId; });
@@ -1240,7 +1256,7 @@
       if (queue.length) {
         var v = queue[0], walk = mins(window.PintuSubway.walkSec(v.meters));
         var status = hoursStatus(v, t);
-        var liked = tally[v.id] ? tally[v.id].yes.length : 0;
+        var liked = friendLiked(v);
         var reserve = RESERVABLE[v.kind];
         card = '<article class="venue-card" tabindex="0" aria-label="' + esc(v.name) + '" data-vid="' + esc(v.id) + '">' +
           '<span class="stamp yes" aria-hidden="true">YES</span><span class="stamp no" aria-hidden="true">PASS</span>' +
@@ -1250,8 +1266,10 @@
           '<div class="venue-body">' +
             '<div><div class="eyebrow-c">' + esc(v.cuisine || labelFor(v.kind)) + '</div>' +
             '<h2>' + esc(v.name) + '</h2>' +
-            '<div class="sub">' + esc(v.address || labelFor(v.kind)) + ' · near ' + esc(meet.name) + (liked ? ' · ' + liked + ' liked it' : '') + '</div></div>' +
-            '<div class="venue-tags">' + (v.adults ? '<span style="background:var(--pink-tint);color:var(--pink)">21+</span>' : '') +
+            '<div class="sub">' + esc(v.address || labelFor(v.kind)) + ' · near ' + esc(meet.name) + '</div></div>' +
+            '<div class="venue-tags">' +
+              (liked ? '<span class="tag-liked">' + icon('heart', 'sm') + liked + (liked === 1 ? ' friend' : ' friends') + ' liked this</span>' : '') +
+              (v.adults ? '<span style="background:var(--pink-tint);color:var(--pink)">21+</span>' : '') +
               (v.grade ? '<span style="background:var(--gold-tint);color:var(--gold-ink, #7A5A1C)">Grade ' + esc(v.grade) + '</span>' : '') +
               (reserve && v.src !== 'nyc' ? '<span style="background:var(--blue-tint);color:var(--blue)">Takes reservations</span>' : '') +
               (safeUrl(v.website) && v.src !== 'nyc' ? '<span style="background:var(--line-soft);color:var(--ink-soft)">Has a website</span>' : '') + '</div>' +
@@ -1473,6 +1491,7 @@
         '<span>' + people.length + ' people · ' + L.expenses.length + ' expense' + (L.expenses.length === 1 ? '' : 's') + ' · room <span class="num">' + esc(S.code) + '</span></span></div>' +
         '<div class="total"><div class="v num">' + Split.money(r.total) + '</div><div class="k">total</div></div>' +
       '</section>' +
+      (S.me ? '' : joinAsHTML()) +
       '<div class="seg-tabs" role="tablist" aria-label="Ledger sections">' + tabBtns + '</div>' +
       '<div id="ledgerBody" role="tabpanel" aria-labelledby="tab-' + tab + '">' + body + '</div>' +
       '</div></main>');
@@ -1615,22 +1634,30 @@
 
 
   // ------------------------------------------------------------ invite
-  function inviteText() { return 'Join "' + S.data.room.name + '" on Pintu — add where you\'re coming from and we\'ll find the fair place to meet.'; }
+  function isLedgerRoom() { var b = S.data && S.data.room.bill; return !!(b && b.kind === 'ledger'); }
+  function inviteUrl() { return roomUrl(S.code) + (isLedgerRoom() ? '/ledger' : ''); }
+  function inviteText() {
+    return isLedgerRoom()
+      ? 'Join "' + S.data.room.name + '" on Pintu — add what you paid and we\'ll work out who owes whom.'
+      : 'Join "' + S.data.room.name + '" on Pintu — add where you\'re coming from and we\'ll find the fair place to meet.';
+  }
   async function copyInvite(btn) {
-    var url = roomUrl(S.code);
+    var url = inviteUrl();
     try {
       await navigator.clipboard.writeText(inviteText() + ' ' + url);
       btn.innerHTML = icon('check', 'sm') + 'Copied';
       setTimeout(function () { if (btn.isConnected) btn.innerHTML = icon('share', 'sm') + 'Copy invite link'; }, 2500);
     } catch (e) { prompt('Copy this invite link:', url); }
   }
+  // Share sheet where the device has one; otherwise copy the link and say so.
   async function shareInvite() {
-    var url = roomUrl(S.code);
+    var url = inviteUrl();
     if (navigator.share) {
-      try { await navigator.share({ title: 'Pintu', text: inviteText(), url: url }); return; }
+      try { await navigator.share({ title: S.data.room.name + ' · Pintu', text: inviteText(), url: url }); return; }
       catch (e) { if (e.name === 'AbortError') return; }
     }
-    toast('Sharing isn\'t available here — use Copy invite link.');
+    try { await navigator.clipboard.writeText(inviteText() + ' ' + url); toast('Invite link copied — paste it in the group chat.'); }
+    catch (e) { prompt('Copy this invite link:', url); }
   }
 
   // ------------------------------------------------------------ spinner (local only, no store)
@@ -1879,6 +1906,7 @@
     'match-split': function () { S.celebrate = null; },
     'copy-link': function (t) { copyInvite(t); },
     'share': function () { shareInvite(); },
+    'invite': function () { shareInvite(); },
     'ledger-tab': function (t) { S.ledgerTab = t.dataset.t; render(); },
     'add-expense': function () { openExpenseDialog(null); },
     'edit-expense': function (t) { openExpenseDialog(t.dataset.id); },

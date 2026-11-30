@@ -297,6 +297,12 @@ h1, h2, h3, p { margin: 0; }
 .where-panel { padding: 18px; gap: 14px; }
 .where-panel .intro { display: flex; flex-direction: column; gap: 4px; }
 .where-panel .intro p { font-size: 13px; color: var(--ink-soft); }
+.invite-card { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px; border-radius: var(--r-lg); background: var(--green-tint); border: 1px solid var(--line-soft); }
+.invite-card .invite-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.invite-card .invite-k { font-size: 13px; font-weight: 600; color: var(--green); }
+.invite-card .invite-k b { letter-spacing: 0.08em; }
+.invite-card .invite-url { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.invite-card .btn { gap: 6px; }
 .when-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--green-wash); border-radius: var(--r-md); padding: 10px; }
 .when-bar .lead { font-size: 13px; font-weight: 600; color: var(--green-mid); display: inline-flex; align-items: center; gap: 8px; }
 .when-input { width: auto; min-height: 34px; height: 34px; padding: 0 10px; border-radius: 999px; font-size: 16px; background: var(--card); }
@@ -410,6 +416,8 @@ h1, h2, h3, p { margin: 0; }
 .venue-body .sub { font-size: 13px; color: var(--ink-soft); }
 .venue-tags { display: flex; gap: 6px; flex-wrap: wrap; }
 .venue-tags span { height: 26px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; }
+.venue-tags .tag-liked { background: var(--coral-tint); color: var(--coral); gap: 5px; }
+.venue-tags .tag-liked .icon { fill: currentColor; stroke: none; }
 .venue-links { margin-top: auto; display: flex; gap: 8px; }
 .venue-links a, .venue-links .btn {
   flex: 1; min-height: 38px; height: 38px; padding: 0 8px; font-size: 13px; font-weight: 600; text-decoration: none;
