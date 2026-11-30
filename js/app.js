@@ -70,6 +70,14 @@
     var t = $('#toast'); t.textContent = msg; t.classList.add('show');
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
   }
+  // Polite screen-reader message via the visually hidden #sr-status region.
+  var announceTimer;
+  function announce(msg) {
+    var el = $('#sr-status'); if (!el) return;
+    el.textContent = '';
+    clearTimeout(announceTimer);
+    announceTimer = setTimeout(function () { el.textContent = msg; }, 60);
+  }
   function fail(e) { console.error(e); toast(e && e.message ? e.message : 'Something went wrong — try again.'); }
   function bullet(r) {
     var wide = r.label.length > 1 ? ' wide' : '';
@@ -433,8 +441,8 @@
     } else if (!list.length) {
       body = '<div class="empty">Nothing here for this filter.</div>';
     } else {
-      if (recent.length) body += '<h3 class="section-label">This week</h3><div class="trip-list">' + recent.map(row).join('') + '</div>';
-      if (earlier.length) body += '<h3 class="section-label">Earlier</h3><div class="trip-list">' + earlier.map(row).join('') + '</div>';
+      if (recent.length) body += '<h2 class="section-label">This week</h2><div class="trip-list">' + recent.map(row).join('') + '</div>';
+      if (earlier.length) body += '<h2 class="section-label">Earlier</h2><div class="trip-list">' + earlier.map(row).join('') + '</div>';
     }
     var chip = function (key, label) {
       return '<button class="chip" type="button" data-act="trip-filter" data-f="' + key + '" aria-pressed="' + (f === key) + '">' + label + '</button>';
@@ -870,7 +878,7 @@
     var fastest = Math.min.apply(null, options.map(function (o) { return mins(o.max); }));
 
     var html = '<main class="screen">' + head + '<div class="content">' +
-      '<div class="map-card"><div id="map" role="img" aria-label="Map of everyone\'s starting points and suggested stops"></div></div>' +
+      '<div class="map-card"><div id="map" role="region" aria-label="Map of everyone\'s starting points and suggested stops"></div></div>' +
       '<p class="leaving-line">Leaving <b>' + esc(whenLabel(t)) + '</b> · ranked by the longest trip, among stops with plenty to eat.</p>';
     options.forEach(function (o, k) {
       var st = subway.stations[o.station], chosen = o.station === chosenIdx;
@@ -1217,6 +1225,15 @@
     else springBack(d.card);
   }
   $app.addEventListener('pointerup', endDrag);
+  // Arrow keys vote from the card or the deck buttons: Left = pass, Right = like.
+  $app.addEventListener('keydown', function (e) {
+    if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (!e.target.closest || !e.target.closest('.venue-card, .round-controls')) return;
+    var card = $app.querySelector('.venue-card');
+    if (!card || drag || throwing) return;
+    e.preventDefault();
+    throwCard(card, e.key === 'ArrowRight' ? 1 : -1);
+  });
   $app.addEventListener('pointercancel', endDrag);
 
   function renderFood() {
@@ -1237,7 +1254,7 @@
     var filters = foodFiltersHTML(list, filter);
 
     var body = '';
-    var seen = 0, card = '';
+    var seen = 0, card = '', queue = null;
     if (S.venueError) {
       body = '<div class="error">' + esc(S.venueError) + '</div><button class="btn btn-outline btn-block" type="button" data-act="retry">Try again</button>';
     } else if (!list) {
@@ -1246,7 +1263,7 @@
       body = '<div class="panel"><div class="empty">Join the meetup to vote on places.</div><a class="btn btn-outline btn-block" href="#/r/' + esc(S.code) + '">Join the meetup</a></div>';
     } else {
       seen = list.filter(function (v) { return myVotes[v.id] !== undefined; }).length;
-      var queue = list.filter(function (v) { return myVotes[v.id] === undefined && matchesFood(v, filter, t); });
+      queue = list.filter(function (v) { return myVotes[v.id] === undefined && matchesFood(v, filter, t); });
       // Places friends already liked come first, so the group converges on a match;
       // the list is already photo-first and by distance, which each tier keeps.
       var friendLiked = function (v) { return tally[v.id] ? tally[v.id].yes.filter(function (id) { return id !== S.me; }).length : 0; };
@@ -1271,9 +1288,9 @@
             '<div class="sub">' + esc(v.address || labelFor(v.kind)) + ' · near ' + esc(meet.name) + '</div></div>' +
             '<div class="venue-tags">' +
               (liked ? '<span class="tag-liked">' + icon('heart', 'sm') + liked + (liked === 1 ? ' friend' : ' friends') + ' liked this</span>' : '') +
-              (v.adults ? '<span style="background:var(--pink-tint);color:var(--pink)">21+</span>' : '') +
-              (v.grade ? '<span style="background:var(--gold-tint);color:var(--gold-ink, #7A5A1C)">Grade ' + esc(v.grade) + '</span>' : '') +
-              (reserve && v.src !== 'nyc' ? '<span style="background:var(--blue-tint);color:var(--blue)">Takes reservations</span>' : '') +
+              (v.adults ? '<span style="background:var(--pink-tint);color:var(--pink-ink)">21+</span>' : '') +
+              (v.grade ? '<span style="background:var(--gold-tint);color:var(--gold-ink)">Grade ' + esc(v.grade) + '</span>' : '') +
+              (reserve && v.src !== 'nyc' ? '<span style="background:var(--blue-tint);color:var(--blue-ink)">Takes reservations</span>' : '') +
               (safeUrl(v.website) && v.src !== 'nyc' ? '<span style="background:var(--line-soft);color:var(--ink-soft)">Has a website</span>' : '') + '</div>' +
             '<div class="venue-links">' +
               '<a href="' + esc(Places.googleMapsLink(v)) + '" target="_blank" rel="noopener">Map</a>' +
@@ -1308,7 +1325,13 @@
           '<a class="btn btn-sm btn-outline-quiet" target="_blank" rel="noopener" href="' + esc(Places.googleMapsLink(p.venue)) + '">Map</a></div>';
       }).join('') + '</div>');
 
-    var keepFocus = $app.querySelector('.venue-card') && document.activeElement && document.activeElement.classList.contains('venue-card');
+    // Keep keyboard focus on the same control across the redraw (the old nodes are
+    // replaced): the card, or a deck button found again by its data-act / data-vote.
+    var ae = document.activeElement, keepFocus = null;
+    if (ae && $app.contains(ae)) {
+      if (ae.classList.contains('venue-card')) keepFocus = '.venue-card';
+      else if (ae.closest('.round-controls')) keepFocus = '.round-controls [data-act="' + ae.dataset.act + '"]' + (ae.dataset.vote ? '[data-vote="' + ae.dataset.vote + '"]' : '');
+    }
     var wasOpen = !!$app.querySelector('.match-overlay');
     show('<main class="screen">' + head + '<div class="content">' + filters + body +
       '<h3 class="section-label" style="margin-top:6px">Group picks</h3>' + picksHTML + '</div></main>' +
@@ -1325,7 +1348,20 @@
     });
     var count = $('#foodCount');
     if (count && list && S.me) count.textContent = (seen + 1 > list.length ? list.length : seen + 1) + ' / ' + list.length;
-    if (keepFocus) { var c = $app.querySelector('.venue-card'); if (c) c.focus({ preventScroll: true }); }
+    if (keepFocus) {
+      var c = $app.querySelector(keepFocus) || $app.querySelector('.venue-card') || $app.querySelector('.content .panel button, .content .panel a');
+      if (!c) { c = $app.querySelector('.content .empty'); if (c) c.tabIndex = -1; }
+      if (c) c.focus({ preventScroll: true });
+    }
+    // Tell screen readers when the top card changes (#app itself is not a live region).
+    if (list && S.me) {
+      var nowVid = queue && queue.length ? queue[0].id : null;
+      if (S.deckVid !== undefined && nowVid !== S.deckVid) {
+        announce(nowVid ? 'Next: ' + queue[0].name + ', ' + (queue[0].cuisine || labelFor(queue[0].kind)) + ', ' +
+          mins(window.PintuSubway.walkSec(queue[0].meters)) + ' min walk' : 'No more places');
+      }
+      S.deckVid = nowVid;
+    }
   }
 
   function labelFor(kind) {
@@ -1452,7 +1488,7 @@
           '<label style="display:block"><span class="sr">Venmo username for ' + esc(p.name) + '</span>' +
           '<input class="input-inline venmo-input" style="background:var(--field);border:1px solid var(--line);border-radius:10px;padding:0 10px;height:38px;min-height:38px" ' +
           'data-venmo="' + esc(p.id) + '" value="' + esc(p.venmo ? '@' + p.venmo : '') + '" placeholder="Venmo @username (optional)" autocomplete="off"></label></div>' +
-          '<button class="round-btn" style="width:36px;height:36px;border:0;background:none;color:var(--ink-soft);font-size:18px" type="button" data-act="ledger-remove" data-id="' + esc(p.id) + '" aria-label="Remove ' + esc(p.name) + '">×</button>' +
+          '<button class="round-btn" style="width:40px;height:40px;border:0;background:none;color:var(--ink-soft);font-size:18px" type="button" data-act="ledger-remove" data-id="' + esc(p.id) + '" aria-label="Remove ' + esc(p.name) + '">×</button>' +
           '</div>';
       }).join('') : '<div class="empty">Nobody yet.</div>') + '</div>' +
       '<form class="add-friend-form" id="ledgerPersonForm"><label class="grow" style="display:block"><span class="sr">Name</span>' +
@@ -1467,7 +1503,7 @@
           '<span class="txt"><span class="t">' + esc(e.title) + '</span>' +
           '<span class="s">' + esc(nameOf(e.payerId)) + ' paid · split ' + n + ' way' + (n === 1 ? '' : 's') +
           (e.taxTip ? ' · incl. tax + ' + (e.tipPct == null ? 20 : e.tipPct) + '% tip' : '') + '</span>' +
-          (orphan ? '<span class="s" style="color:var(--coral)">Someone on this left the trip — tap to fix</span>' : '') + '</span>' +
+          (orphan ? '<span class="s" style="color:var(--coral-ink)">Someone on this left the trip — tap to fix</span>' : '') + '</span>' +
           '<span class="amt">' + Split.money(total) + '</span></button>';
       }).join('') : '<div class="empty">No expenses yet. Add one as you pay.</div>') + '</div>' +
       '<button class="add-dash" type="button" data-act="add-expense">+ Add expense</button>' +
