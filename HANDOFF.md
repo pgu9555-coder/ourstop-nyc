@@ -1,80 +1,97 @@
 # Pintu NYC 交接说明（给接手的 Claude）
 
-> 写于 2026-11-30。先读完这份，再动代码。用户用中文沟通，回复请用中文，简短直接。
+> 最后更新 2026-12-01（一夜大改之后）。先读完这份，再动代码。用户用中文沟通，回复请用中文，简短直接。
 
 ## 1. 这是什么
 
-**Pintu NYC**：纽约版「拼途」。一群朋友各自填出发地点 → 按 MTA 真实时刻表算出「谁坐车都不会太久」的公平地铁站 → 大家在附近餐厅/娱乐场所上左右滑（Tinder 式盲盒）→ 全员都喜欢就是 match → 记账、算谁给谁多少钱（含纽约税和小费，带 Venmo 链接）。另有「谁买单」转盘、我的行程。
+**Pintu NYC**：纽约版「拼途」。一群朋友各自填出发地点 → 按 MTA 真实时刻表算出「谁坐车都不会太久」的公平地铁站 → 大家在附近餐厅/娱乐场所上左右滑（Tinder 式）→ 投过票的人都喜欢就是 match → 拍板「Go here」生成今晚的计划卡 → 记账、算谁给谁多少钱（含纽约税和小费，带 Venmo 链接）。另有「谁买单」转盘、我的行程、单人 Demo 房间。
 
-- **线上**：https://pintu-nyc.vercel.app（Vercel，Hobby 计划，账号 pgu9555）
-- **用户目标**：把它做成一个能拿去参加 NYU 创业比赛 / 上 Product Hunt 的完整产品；外观要尽量模仿用户原来的中文版 Pintu（米白纸色 + 深绿）。
+- **线上**：https://pintu-nyc.vercel.app（Vercel，Hobby 计划，账号 pgu9555，项目名 **pintu-nyc**；旧项目 pintu-app 别碰）
+- **用户目标**：拿去参加 NYU 创业比赛 / 上 Product Hunt；外观模仿用户原来的中文版 Pintu（米白纸色 + 深绿）。
 - 用户是 NYU 学生，在纽约，用 Mac。中文版 Pintu 在腾讯云 CloudBase（与本项目无关，别动）。
 
-## 2. 代码在哪（重要：以 pintu-nyc 为准）
+## 2. 代码在哪（以 pintu-nyc 为准）
 
-| 仓库 | 作用 |
+| 仓库 / 分支 | 作用 |
 |---|---|
-| **github.com/pgu9555-coder/pintu-nyc** `main` | **线上网站的真实代码**，push 到 main 就自动部署到 Vercel。**以它为准。** |
-| github.com/pgu9555-coder/pintu-app 分支 `claude/goal-feature-launch-wqznsb` 的 `nyc/` 目录 | 早期的开发副本。**已经落后**：2026-11-15 用户在 pintu-nyc 合并了 PR #1（更多免费照片、`js/art.js` 线稿兜底图、App 图标、分享预览图、`GOOGLE_PHOTOS` 开关），这些不在 pintu-app 里。建议以后直接在 pintu-nyc 上开发，或先把 pintu-nyc 同步回 pintu-app。 |
+| **github.com/pgu9555-coder/pintu-nyc** `main` | **线上网站的真实代码**，push 到 main 就自动部署到 Vercel。 |
+| `supabase-lockdown-v2` | 数据库权限锁定（零停机两步迁移），**未合并**，等用户跑 SQL 时一起上线。见 §4B。旧分支 `supabase-lockdown` 作废。 |
+| github.com/pgu9555-coder/pintu-app | 早期副本，**已严重落后**，不要再用。 |
 
-纯静态 HTML/CSS/原生 JS，无框架。Vercel 构建：`npm run vercel-build` → `scripts/build-dist.cjs` 把 `index.html css js data vendor img…` 复制到 `dist/`。`vercel.json` 里有严格 CSP（改外部域名时要同步改 CSP，否则线上直接被拦）。
+纯静态 HTML/CSS/原生 JS，无框架。Vercel：`npm run vercel-build` → `scripts/build-dist.cjs` 把站点复制到 `dist/`（**原地覆盖，不要改回先 rmSync** —— 一删 `dist/` Vercel 给 `api/` 打包时会读到一半报 ENOENT，这就是之前「加 api/ 就构建失败」的根因）。`vercel.json`：严格 CSP（无 `unsafe-inline`，Supabase 域名写死；改外部域名要同步改）+ `functions.excludeFiles` 让 `api/` 不打包 data。
 
 **结构速览**（详见 README.md）：
-- `js/app.js` 所有页面（hash 路由：`#/` 首页、`#/meet`、`#/r/CODE`、`/spots`、`/food`、`/room`、`/ledger`、`#/spin`、`#/trips`、`#/privacy` `#/terms` `#/contact`）
-- `js/subway.js` 地铁时间引擎 + 公平站排序；`js/split.js` 记账（整数美分，`settle()`）；`js/hours.js` 营业时间解析；`js/places.js` 地点数据 + 食物分类；`js/store.js` Supabase 实时房间（无 key 时用本地模式）；`js/art.js` 无照片卡片的线稿图
-- `design/v1/*.html` 用户批准的设计稿（390px 手机屏），界面要照它做
-- `tests/run.js`：`node tests/run.js` 必须全过
-- 数据：`data/subway.json`（MTA）、`data/places/<站ID>.json`（餐厅）、`data/fun/<站ID>.json`（娱乐）
+- `js/app.js` 所有页面（hash 路由：`#/`、`#/meet`、`#/demo`、`#/r/CODE`、`/spots`、`/food`、`/room`、`/ledger`、`#/spin`、`#/trips`、`#/privacy` `#/terms` `#/contact`）。`storeFor(code)`：demo 房间永远走本地存储，其余走 Supabase——**新加任何房间读写都要用 `storeFor(code)`，别直接用 `store`**。
+- `js/plan.js` 纯函数：投票者、match 规则、投票进度、计划对象、分享文案
+- `js/subway.js` 地铁时间引擎 + 公平站排序 + 区名（按经纬度）；`js/split.js` 记账（整数美分，`settle()`、`mergeLedger()` 三方合并、`originOf()`、`tripStatus()`）；`js/hours.js` 营业时间；`js/places.js` 地点数据、食物分类、名字关键词覆盖、连锁店沉底、`safeUrl()`；`js/store.js` LocalStore / CloudStore（重连补数据、`unvote`、`parseBackup`）；`js/art.js` 无照片线稿
+- `api/photo.js` Google 照片接口（已部署，没密钥时返回 503；5 秒超时、按 IP 限流、`PHOTO_ALLOWED_HOSTS` 环境变量）
+- `design/v1/*.html` 用户批准的设计稿（390px），界面要照它做
+- `tests/run.js`：`node tests/run.js` 必须全过（含 LocalStore、备份解析、plan、trips 状态等）
+- 数据：`data/subway.json`（MTA）、`data/places/<站ID>.json`、`data/fun/<站ID>.json`、`data/chains.json`（≥8 家地址的连锁名）、`data/meta.json`（数据日期，页脚显示）
+- `supabase/`：`schema.sql`（现状）+ 锁定迁移在 `supabase-lockdown-v2` 分支
 
-## 3. 已完成并上线的
+## 3. 已完成并上线的（截至 2026-12-01）
 
-- 8 个主页面 + Privacy/Terms/Contact，按 v1 设计（米白 #F6F3EA、卡片 #FFFDF6、深绿 #0F3D36、珊瑚/金/蓝/粉强调色、IBM Plex Sans）
-- Supabase 实时房间（项目 `dgsyrzbdwqtmhisdoiyf`，us-east-1，表 `meet_rooms/meet_people/meet_votes`，前端只放 anon key）
-- **餐厅数据**：纽约卫生局 DOHMH 约 1.7 万家，每站每个小类保留最近 20 家；约 4,700 家有营业时间（OSM 匹配）、约 450 家有订位链接（Resy/OpenTable/Tock/SevenRooms）、**照片约 1,768 家**（官网分享图 / OSM / Wikidata，PR #1 后）
-- **食物分类**（一屏全显示，可换行）：Asian（点开有 Chinese/Japanese/Korean/Thai & SE Asian/Asian Fusion）、Pizza & Italian、American、Latin、Middle Eastern、Indian、European、Seafood、Healthy & Veggie、Café & Brunch、Dessert；「All」只显示正餐；「Open then」是独立开关
-- **Night out 娱乐**：Bars(21+)、Karaoke、Games(保龄/台球/电玩/密室/迷你高尔夫)、Shows & music(喜剧/现场音乐/电影院)、Clubs(21+)，来自 OSM + DOHMH 按名字补充，半径 800m
-- 地图：OpenStreetMap 瓦片直连；4 秒加载不出或报错自动切 Esri 浅灰底图（用户在 NYU 网络下 OSM 可能连不上）。**不要给瓦片加 CSS filter**（iOS Safari 会变黑）；**不要用服务器转发 OSM 瓦片**（OSM 会返回 Access blocked）
-- 有照片的卡片排最前；无照片显示菜系色块 + 线稿；同名店去重
-- **数据每月自动更新**：`.github/workflows/places-data.yml`（GitHub Actions，每月 3 号 + 改了 `scripts/build_*.py` 时触发）依次跑 `build_places.py` → `build_extras.py` → `build_fun.py` → 测试 → 提交 data。已加 `pipefail` 和「extras 字段必须存在」的测试，防止再出现数据缺字段还上线的事故
+**产品**
+- 首页 hero（一句话 + Start a meetup + 三步图标 + 「Try a demo」），Join 和法律链接下移
+- `#/demo`：本地单人 demo 房间（你 + Maya/Jun/Leo，预置喜欢和 3 笔账），不碰 Supabase，不进「我的行程」
+- 邀请：「Invite friends」卡片（系统分享/复制）；朋友打开链接可**认领**房主代填的名字；认领后引导填出发地 → 「Start swiping →」
+- 出发地搜索：边打边搜、车站行显示线路圆标 + 区名、地址去重
+- Pick a spot（原 Food blind box）：朋友喜欢过的卡排最前并带标签；连锁店沉底；撤销上一张（↶ / Backspace）；方向键投票；投票进度行（谁滑完/谁没开始，点「—」可 nudge）；计数只算当前筛选
+- match 规则：**只算投过票的人**，全员喜欢即 match；本设备只在**我也喜欢**之后才弹庆祝；庆祝卡有 Reserve / Map / **Go here** / Keep swiping
+- 「Go here」拍板 → `room.meet.plan` → 计划卡常驻 /food /room /spots（时间、店、站、每人线路+分钟、Share plan / Reserve / Directions / Split the bill / Change plan）
+- 账本：从 meetup 进入时自动预填「Dinner at <店>」全员 + 税小费；新账本 1 人时引导加人；删付款人被拦；三方合并防两人同时记账互相覆盖；收款人没 Venmo 时提示；全部付清显示「All settled 🎉」；只有房主或本人能删人（`bill.hostId`）
+- 我的行程：状态徽章（Settled / You owe $X / Matched: … / Meeting at … / Picking a spot）
+- 错误状态：服务器连不上显示「Can't reach the server」+ Retry（不再误报 Room not found）；地图两种瓦片都挂了有提示；地址搜索挂了提示用站名；报错文案都是人话
+- 无障碍：axe 全页面 0 违规；焦点不丢；读屏只播报卡片变化
+- Contact 邮箱 pgu9555@gmail.com（用户给的）；Privacy/Terms 补了运营者、13 岁以下、21+、纽约法律
 
-## 4. 进行中 / 被卡住的（下一步要做的）
+**数据**
+- 清掉 24 张赌博垃圾图（被劫持官网的 og:image）+ 可疑外域图 + 食堂条目；抓取脚本黑名单 + 测试防复发
+- 名字关键词覆盖错误的 DOHMH 分类（osteria→意大利、bagel→Café、sushi→日本…）；sandwich 算正餐
+- 照片现约 2,575 张（上次自动刷新后）；月度任务 Overpass 挂了会沿用上月数据并开 issue，不再整个失败；`data/meta.json` 写数据日期
+- robots.txt、sitemap.xml、canonical、twitter 卡
 
-### A. Google 地图照片（最高优先级，用户想要大部分卡片都有真照片）
-- 方案已定：Google Places API (New)。找店（Text Search IDs only）和取照片编号（Place Details IDs only，含 `photos` 字段）**免费不限量**；只有取照片本身（Place Photo media）收费：**每月前 1,000 张免费，之后 $7/千张**。照片不能缓存（Google 条款），place ID 可以缓存。
-- 代码已写好但**没上线**：
-  - 服务端：`/api/photo?name=&lat=&lon=` → 返回 `{uri, author, authorUri}`。备份在旧会话里，内容要点：校验 Referer 只允许 pintu-nyc 域名、NYC 坐标范围、三步调用 Google、`Cache-Control: no-store`、密钥读 `process.env.GOOGLE_PLACES_KEY`。需要重写的话照这个逻辑写在 `api/photo.js`。
-  - 前端：`js/app.js` 里有 `fillGooglePhotos()`，只在卡片翻到最上面时请求、每次访问最多 60 次、照片上显示「作者 · Google Maps」；由 `js/config.js` 的 `GOOGLE_PHOTOS` 开关控制（现在是 `false`）。
-- **卡点 1：Vercel 一加 `api/` 目录（哪怕一个最小的 hello 函数）就构建失败**：`Command "vercel build" exited with 1`。已排除 Node 版本（`package.json` 里写 `engines.node: 22.x` 也失败，日志警告「engines 覆盖了项目设置」）。**真正的报错那一行还没拿到**——需要用户在 Vercel 部署页的 Deploy Logs 里搜 `Error` 截图。可以从 GitHub commit status 拿到失败部署链接（`curl https://api.github.com/repos/pgu9555-coder/pintu-nyc/commits/<sha>/statuses`）。可能原因待查：项目的 Framework Preset / Root Directory / Output Directory 设置与 `vercel.json` 的 `outputDirectory: dist` + `api/` 冲突。实在不行的备选：把照片接口放到 Supabase Edge Function。
-  - 试验时请用**单独分支**（会生成 Preview 部署，不影响线上），别直接推 main。
-- **卡点 2：用户还没建 Google 密钥**。需要用户自己做（要绑信用卡，Claude 不能代填付款信息）：Google Cloud 建项目 → 启用 **Places API (New)** → Credentials 建 API key → 「API restrictions」只勾 Places API (New) → Quotas 把照片每日上限设约 30 → 在 **Vercel 项目 Settings → Environment Variables** 加 `GOOGLE_PLACES_KEY`。上线后把 `GOOGLE_PHOTOS` 改成 `true`，并在 Privacy 页说明照片来自 Google。
+## 4. 还没做完 / 等用户的（按顺序）
 
-### B. 安全：Supabase 读权限全开（公开发布前必须修）
-现在 RLS 是 `using (true)`，拿到 anon key 就能读**所有**房间（名字、出发地、Venmo 用户名）。Privacy 页已如实写了这一点。要改成「必须带房间码才能读」，同时保证实时同步还能用（Realtime 的 RLS 不带自定义 header，要设计好，比如用 RPC / security definer 函数 + 按 code 订阅）。
+### A. 数据库权限锁定（公开发布前必须做）
+- 现状仍是 `using (true)`：拿到 anon key 能读、改、**删光**所有房间。Privacy 页如实写着。
+- 方案在分支 **`supabase-lockdown-v2`**：`supabase/migration_002a_rpcs.sql`（只加 RPC + 广播触发器，旧前端照常工作）→ 合并部署该分支 → 两台手机验证 → `migration_002b_lockdown.sql`（收回表权限）。步骤和 curl 验证在 `supabase/LOCKDOWN_STEPS.md`。已在本地 Postgres 跑通，**没在真实 Supabase 跑过**。
+- 注意：main 后来加了 `CloudStore.unvote` 和 `meet.plan`/`bill.hostId`，分支已同步（如果还没，先把 `unvote` RPC 补进 002a 再合并）。
+- 需要用户开着 Supabase SQL 编辑器，和你同步做，约 10 分钟。
 
-### C. 真机测试（需要用户配合）
-- 两部手机同时进一个房间，测实时同步（从未在两台真机上验证过）
-- iPhone Safari（地图变黑问题删掉滤镜后还没确认）
-- 照片在手机上能否显示
+### B. Google 照片
+- 接口已上线（`/api/photo` → 503「photos not configured」）。**等用户建 Google 密钥**（Google Cloud → Places API (New) → API key 只限该 API → 配额每日约 30 → Vercel 环境变量 `GOOGLE_PLACES_KEY`）。
+- 之后把 `js/config.js` 的 `GOOGLE_PHOTOS` 改 `true`（Privacy 页会自动显示 Google 照片那段），线上验收。
 
-### D. 上 Product Hunt 前的打磨
-- Contact 页没有邮箱（`config.js` 的 `CONTACT_EMAIL` 为空；**不要擅自用用户的个人邮箱**，要问）
-- 自定义域名（现在是 vercel.app）
-- 页面标题已从「Food blind box」改名为「Pick a spot」（路由 `/food` 与 CSS 类名不变）
-- 分享预览图、App 图标已在 PR #1 做了
+### C. 真机测试（只能用户做；本会话容器连不上 Supabase）
+- 两部手机同一房间：建房 → 发链接 → 认领名字 → 各自投票 → match → Go here → 账本；删人是否同步；锁屏再回来有没有补数据
+- iPhone Safari：地图、分享面板（`navigator.share`）、方向键无关
+
+### D. 上线包（council 第二轮建议，需用户决定）
+- 自定义域名（注意：换域名后 localStorage 不跟着走，要先提示备份；`api/photo.js` 的 `PHOTO_ALLOWED_HOSTS` 和 canonical/og/sitemap 要改）
+- 隐私友好的统计（Privacy 页目前写「no analytics」，要改就先问用户）
+- PH 素材：45 秒录屏、gallery 图；评审给过 tagline/描述/60 秒 demo 脚本草稿（在会话记录里，如需可重写）
+- 桌面端落地页（现在 ≥1024 只是居中一列）
+
+### E. 工程债
+- 账本仍是读-改-写（已有三方合并），真正的修法是锁定分支里的 RPC
+- 没有 service worker；`build_subway.py` 不在月度任务里（GTFS 到 2027-05-15）
+- `tests/run.js` 不跑 Playwright；可以加一个 PR 冒烟测试
 
 ## 5. 用户的偏好和规矩（务必遵守）
 
-- **先测好再说上线**：用户因为我没在线上实测就让他去试而发过火。每次上线后要**用真浏览器（Playwright）打开 https://pintu-nyc.vercel.app 走一遍完整流程**再汇报。本会话的环境已在网络白名单加了：pintu-nyc.vercel.app、Supabase 项目域名、OSM 瓦片/Nominatim/Overpass、Esri、data.cityofnewyork.us。餐厅官网图片域名访问不了，照片本身只能间接验证——如实说明。
-- 用户希望「Opus 指挥、Haiku 干活」：大的实现可以开 Haiku 子会话（`create_session`，环境 `pintu-app`），由你写规格、审代码、线上验收。紧急修复自己做也行。
-- 每次改动都要同步到 GitHub（用户明确要求过）。
-- **绝不让用户在聊天里贴密钥/token**；前端只能放 Supabase anon key。
-- 用户希望看到的是诚实的完成度，不要报喜不报忧；做不到的（比如控制他的 Mac——本会话没有 Computer use 工具，他的设置里也找不到这个开关）直接说清楚并给替代方案。
-- 不要用插画当照片（用户明确拒绝过插画方案；PR #1 加的线稿兜底是用户自己合并的）。
-- 设计稿画布（Claude 的 Design artifact）：https://claude.ai/artifact/UEvQHeE62R6wpowLNwfVjD ，用户选定的是 **v1**。
+- **先测好再说上线**：每次上线后用 Playwright 打开线上站走流程再汇报。本容器连不上 `*.supabase.co`（代理 502），所以线上只能测 demo（`#/demo` 不碰 Supabase，可走完整流程）和静态页；真房间流程在本地用 `window.PINTU_CONFIG.SUPABASE_URL=''` 的本地模式 + 生产 CSP 头走一遍（脚本思路：起一个带 `vercel.json` CSP 头的本地服务器）。如实说明哪些没在线上验。
+- 用户说「Opus 指挥、Haiku 干活」/「大脑给 Fable」：主会话审方案、审代码、合并、线上验收；实现派子代理（用独立 worktree，交卷后 rebase 到 main 再合并）。**避免 `git reset --hard` 和 `push -f`**（会被权限拦）。
+- 每次改动都同步到 GitHub。数据机器人会往 main 推提交，推之前先 `git fetch` + rebase。
+- **绝不让用户在聊天里贴密钥/token**；前端只放 Supabase anon key。
+- 诚实汇报完成度，不报喜不报忧。
+- 不要用插画当照片（线稿兜底是用户自己合并的）。
+- 设计稿：https://claude.ai/artifact/UEvQHeE62R6wpowLNwfVjD ，用户选定 **v1**。
+- Vercel 预览部署开了登录保护，Playwright 打不开；要么本地带 CSP 测，要么合 main 后测线上。
 
 ## 6. 接手后建议的第一步
 
-1. `git clone` pintu-nyc，`node tests/run.js`，用 Playwright 打开线上站走一遍（建房间 → 加 3 个人如 Myrtle-Wyckoff / 72 St / Astoria-Ditmars Blvd → Find meetup spots → Meet here → Pick food → 切几个分类 → Night out）。
-2. 向用户要 Vercel 构建报错的那一行（或请他把 Vercel 项目的 Build & Output Settings 截图），修好 `api/` 构建问题。
-3. 等用户把 `GOOGLE_PLACES_KEY` 填进 Vercel，上线 Google 照片并线上验收。
-4. 修 Supabase 读权限（B）。
+1. `git clone` pintu-nyc → `node tests/run.js` → Playwright 打开线上 `#/demo` 走一遍（spots → Meet here → Pick a spot → YES → Go here → 计划卡 → Split the bill）。
+2. 问用户：① 什么时候做数据库锁定（§4A）；② Google 密钥填了没（§4B）；③ 真机测试结果（§4C）。
+3. 按 §4D/§4E 继续，或让用户再跑一轮 council 评审（本次用过的做法：三位独立评审 → 主席综合 → 派活修）。
