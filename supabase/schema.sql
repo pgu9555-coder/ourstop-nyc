@@ -1,5 +1,12 @@
--- Pintu NYC — Supabase schema.
--- Run once in Supabase: SQL Editor → New query → paste → Run.
+-- Pintu NYC — Supabase schema (tables only).
+-- Fresh install, in Supabase SQL Editor → New query:
+--   1. paste this file → Run
+--   2. paste supabase/migration_002a_rpcs.sql → Run      (REQUIRED)
+--   3. paste supabase/migration_002b_lockdown.sql → Run  (REQUIRED)
+-- Step 2 adds the room-code RPC functions and the realtime "changed" signal
+-- that js/store.js uses; without it the app cannot read or write anything.
+-- Step 3 makes the tables private. On a fresh project run them back to back;
+-- on a live project follow supabase/LOCKDOWN_STEPS.md (zero downtime).
 -- Tables are prefixed meet_ so they can live next to other apps' tables.
 
 create table if not exists public.meet_rooms (
@@ -9,6 +16,7 @@ create table if not exists public.meet_rooms (
   meet_time   jsonb,          -- {date, time} in NYC time; null = leaving now
   bill        jsonb,          -- shared bill for splitting
   created_at  timestamptz not null default now()
+  -- updated_at (and its trigger) is added by migration_002a_rpcs.sql
 );
 
 create table if not exists public.meet_people (
@@ -34,18 +42,15 @@ create table if not exists public.meet_votes (
 );
 create index if not exists meet_votes_room_idx on public.meet_votes(room_code);
 
--- Rooms work like a shared link: anyone with the 6-character code can read
--- and edit that room, with no sign-in. Rows are only reachable by code.
+-- Access: RLS is on with NO policies, and anon has no table privileges.
+-- The app only reaches rows through the SECURITY DEFINER functions in
+-- migration_002a_rpcs.sql, each of which needs the room code. Do not add
+-- "using (true)" policies back: that would let anyone with the public key
+-- read every room. (Older versions of this file did that;
+-- migration_002b_lockdown.sql removes those policies and table grants.)
 alter table public.meet_rooms  enable row level security;
 alter table public.meet_people enable row level security;
 alter table public.meet_votes  enable row level security;
 
-drop policy if exists "meet_rooms open" on public.meet_rooms;
-drop policy if exists "meet_people open" on public.meet_people;
-drop policy if exists "meet_votes open" on public.meet_votes;
-create policy "meet_rooms open"  on public.meet_rooms  for all to anon using (true) with check (true);
-create policy "meet_people open" on public.meet_people for all to anon using (true) with check (true);
-create policy "meet_votes open"  on public.meet_votes  for all to anon using (true) with check (true);
-
--- Live updates for everyone in the room.
-alter publication supabase_realtime add table public.meet_rooms, public.meet_people, public.meet_votes;
+-- Live updates: NOT via the supabase_realtime publication any more. Triggers
+-- in migration_002a_rpcs.sql broadcast an empty signal on room:<code>.
