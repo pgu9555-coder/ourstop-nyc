@@ -1,0 +1,29 @@
+# Supabase pauses free projects after a week without traffic, which breaks
+# every real room on the site (it happened once, Dec 2026). A tiny daily read
+# keeps the project awake. Uses the public anon key already shipped in js/config.js.
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: "41 13 * * *"   # daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read one row through the public API
+        run: |
+          set -euo pipefail
+          URL=$(grep -o "https://[a-z0-9]*\.supabase\.co" js/config.js | head -1)
+          KEY=$(grep -o "eyJ[A-Za-z0-9._-]*" js/config.js | head -1)
+          code=$(curl -sS -o /tmp/out.json -w '%{http_code}' --max-time 30 \
+            "$URL/rest/v1/meet_rooms?select=code&limit=1" -H "apikey: $KEY" -H "Authorization: Bearer $KEY")
+          echo "HTTP $code"; head -c 200 /tmp/out.json; echo
+          # A paused project doesn't answer at all; fail loudly so the run shows red.
+          [ "$code" = "200" ] || [ "$code" = "401" ] || [ "$code" = "403" ]
