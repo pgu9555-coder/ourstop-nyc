@@ -1,6 +1,6 @@
 # Pintu NYC 交接说明（给接手的 Claude）
 
-> 最后更新 2026-12-01（一夜大改之后）。先读完这份，再动代码。用户用中文沟通，回复请用中文，简短直接。
+> 最后更新 2026-12-09：数据库锁定已上线；Supabase 暂停恢复 + 每日保活；两人实时同步线上实测通过。先读完这份，再动代码。用户用中文沟通，回复请用中文，简短直接。
 
 ## 1. 这是什么
 
@@ -15,7 +15,7 @@
 | 仓库 / 分支 | 作用 |
 |---|---|
 | **github.com/pgu9555-coder/pintu-nyc** `main` | **线上网站的真实代码**，push 到 main 就自动部署到 Vercel。 |
-| `supabase-lockdown-v3` | 数据库权限锁定（零停机两步迁移），**未合并**，等用户跑 SQL 时一起上线。见 §4B。旧分支 `supabase-lockdown` 作废。 |
+| `supabase-lockdown-v3` | **已于 2026-12-09 合并上线**（见 §4A）。旧分支 `supabase-lockdown`、`-v2` 作废。 |
 | github.com/pgu9555-coder/pintu-app | 早期副本，**已严重落后**，不要再用。 |
 
 纯静态 HTML/CSS/原生 JS，无框架。Vercel：`npm run vercel-build` → `scripts/build-dist.cjs` 把站点复制到 `dist/`（**原地覆盖，不要改回先 rmSync** —— 一删 `dist/` Vercel 给 `api/` 打包时会读到一半报 ENOENT，这就是之前「加 api/ 就构建失败」的根因）。`vercel.json`：严格 CSP（无 `unsafe-inline`，Supabase 域名写死；改外部域名要同步改）+ `functions.excludeFiles` 让 `api/` 不打包 data。
@@ -59,17 +59,22 @@
 
 ## 4. 还没做完 / 等用户的（按顺序）
 
-### A. 数据库权限锁定（公开发布前必须做）
-- 现状仍是 `using (true)`：拿到 anon key 能读、改、**删光**所有房间。Privacy 页如实写着。
-- 方案在分支 **`supabase-lockdown-v3`**：`supabase/migration_002a_rpcs.sql`（只加 RPC + 广播触发器，旧前端照常工作）→ 合并部署该分支 → 两台手机验证 → `migration_002b_lockdown.sql`（收回表权限）。步骤和 curl 验证在 `supabase/LOCKDOWN_STEPS.md`。已在本地 Postgres 跑通，**没在真实 Supabase 跑过**。
-- 注意：main 后来加了 `CloudStore.unvote` 和 `meet.plan`/`bill.hostId`，分支已同步（如果还没，先把 `unvote` RPC 补进 002a 再合并）。
-- 需要用户开着 Supabase SQL 编辑器，和你同步做，约 10 分钟。
+### A. 数据库权限锁定 —— ✅ 2026-12-09 已完成
+- 002a（RPC + 广播触发器）和 002b（收回表权限、删开放策略、移出 realtime publication）都已在真实 Supabase 跑过；前端走 `get_room/create_room/update_room/add_person/update_person/remove_person/vote/unvote` 这些 RPC，实时同步用 Broadcast 频道 `room:<code>`。
+- 验证：anon key 直接读三张表 → `42501 permission denied`；错误/差一位的房间码调 `get_room` → `null`；正确房间码 → 只返回该房间；002a 之前建的旧房间照常打开。线上两人实测（建房、认领、出发地、Meet here、投票 match、Go here、账本）全部通过，前端 0 次直接读表。
+- 执行方式：Supabase Management API `POST https://api.supabase.com/v1/projects/dgsyrzbdwqtmhisdoiyf/database/query`（本会话环境里 api.supabase.com 的 token 由代理注入，命令里写 `Authorization: Bearer dummy` 即可）。回滚 SQL 在 `supabase/LOCKDOWN_STEPS.md` §⑥。
+- 锁定前的三张表已备份（22 房间 / 50 人 / 72 票），只存在当时会话的临时目录。
+- 测试遗留：线上库里有若干「Alice’s meetup」测试房间（Alice/Bob），无害，可删。
+- 已知限制（文档里写过）：6 位房间码可被大量猜测、RPC 无按人限流；以后可改 8 位码或加 Edge Function 限流。
 
 ### B. Google 照片
 - 接口已上线（`/api/photo` → 503「photos not configured」）。**等用户建 Google 密钥**（Google Cloud → Places API (New) → API key 只限该 API → 配额每日约 30 → Vercel 环境变量 `GOOGLE_PLACES_KEY`）。
 - 之后把 `js/config.js` 的 `GOOGLE_PHOTOS` 改 `true`（Privacy 页会自动显示 Google 照片那段），线上验收。
 
-### C. 真机测试（只能用户做；本会话容器连不上 Supabase）
+### C. 真机测试
+- **2026-12-09 线上用两个独立浏览器实测通过**（锁定前、锁定后各一轮）：建房 → 加 Bob → Bob 另一浏览器认领 → 出发地对方约 0.7 秒出现 → Meet here → 两人都喜欢 → 双方 match → Go here（有 `confirm()`，Playwright 要 `page.on('dialog', d => d.accept())`）→ 对方约 1.3 秒出现计划卡 → Split the bill 预填「Dinner at <店>」，$84.50 → $108.90 → 对方约 4 秒同步。
+- **Supabase 曾被自动暂停（INACTIVE）**：免费项目闲置约一周就暂停，线上所有真实房间都会坏（只有 demo 能用）。已用 Management API `POST /v1/projects/dgsyrzbdwqtmhisdoiyf/restore` 恢复，数据完好；已加 `.github/workflows/supabase-keepalive.yml` 每天读一次保活。线上再报「Can't reach the server」时先查 `GET https://api.supabase.com/v1/projects/dgsyrzbdwqtmhisdoiyf` 的 status。
+- 仍需用户在真手机上补测（容器测不了）：
 - 两部手机同一房间：建房 → 发链接 → 认领名字 → 各自投票 → match → Go here → 账本；删人是否同步；锁屏再回来有没有补数据
 - iPhone Safari：地图、分享面板（`navigator.share`）、方向键无关
 
@@ -86,7 +91,7 @@
 
 ## 5. 用户的偏好和规矩（务必遵守）
 
-- **先测好再说上线**：每次上线后用 Playwright 打开线上站走流程再汇报。本容器连不上 `*.supabase.co`（代理 502），所以线上只能测 demo（`#/demo` 不碰 Supabase，可走完整流程）和静态页；真房间流程在本地用 `window.PINTU_CONFIG.SUPABASE_URL=''` 的本地模式 + 生产 CSP 头走一遍（脚本思路：起一个带 `vercel.json` CSP 头的本地服务器）。如实说明哪些没在线上验。
+- **先测好再说上线**：每次上线后用 Playwright 打开线上站走流程再汇报。有的会话容器连不上 `*.supabase.co`（代理 502；也可能是项目被暂停了，先查状态），所以线上只能测 demo（`#/demo` 不碰 Supabase，可走完整流程）和静态页；真房间流程在本地用 `window.PINTU_CONFIG.SUPABASE_URL=''` 的本地模式 + 生产 CSP 头走一遍（脚本思路：起一个带 `vercel.json` CSP 头的本地服务器）。如实说明哪些没在线上验。
 - 用户说「Opus 指挥、Haiku 干活」/「大脑给 Fable」：主会话审方案、审代码、合并、线上验收；实现派子代理（用独立 worktree，交卷后 rebase 到 main 再合并）。**避免 `git reset --hard` 和 `push -f`**（会被权限拦）。
 - 每次改动都同步到 GitHub。数据机器人会往 main 推提交，推之前先 `git fetch` + rebase。
 - **绝不让用户在聊天里贴密钥/token**；前端只放 Supabase anon key。
