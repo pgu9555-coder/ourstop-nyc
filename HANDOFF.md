@@ -1,6 +1,6 @@
 # Pintu NYC 交接说明（给接手的 Claude）
 
-> 最后更新 2026-12-09：数据库锁定已上线；Supabase 暂停恢复 + 每日保活；两人实时同步线上实测通过。先读完这份，再动代码。用户用中文沟通，回复请用中文，简短直接。
+> 最后更新 2026-12-10：council 第三轮修复上线（见 §3a）；数据库锁定 + migration 003 已上线；Supabase 每日保活（get_room）。先读完这份，再动代码。用户用中文沟通，回复请用中文，简短直接。
 
 ## 1. 这是什么
 
@@ -56,6 +56,27 @@
 - service worker（`sw.js`，build-dist 按提交写版本号，有「Update available」条）：断网也能开行程/转盘/隐私/demo
 - CI：`.github/workflows/ci.yml` 跑 `npm test` + `npm run smoke`（Playwright 冒烟：demo 全流程 + 本地建房）；月度任务加了 GTFS 刷新，测试会在时刻表到期前 30 天报警
 - 旧房间升级后不会重放旧 match；两人同时 Go here 不会互相覆盖；后加入者在计划卡上有「Add where you're coming from」
+
+## 3a. 2026-12-10 council 第三轮（三位评审 → 主席综合 → 修复，已上线并线上实测）
+
+用户决定：match 规则**保持「投过票的人都喜欢就算」**，但显示「N of M have swiped」；分类标签「常用 5 个 + More ▾」；**不加统计**；**暂不升级** Supabase/Vercel 付费；房间码改 **9 位**（兼容 6–10 位）；首页精简**先出设计图**（画布 https://claude.ai/artifact/UEvQHeE62R6wpowLNwfVjD 第三排：Home · now / Home · trimmed / Trips · tools moved here），**等用户拍板再改代码**。
+
+已上线：
+- 账本：Settle up 标签独占「Who pays whom」+ Venmo + Mark paid；全部付清只显示「All settled 🎉」并划掉已付行。
+- 记账金额：开税+小费时标签「Subtotal (before tax & tip)」，关时「Total paid」，下方实时显示含税总额；手动记账默认关税小费，Split the bill 预填的「Dinner at <店>」默认开。
+- 被邀请者：未认领身份时顶部先显示「<房主> invited you · Meeting at <站> · I'm <名字>」；Invite 卡对他们隐藏；认领后有「Start swiping →」。
+- 卡片：无地址显示「N min walk from <站>」；美食和 Night out 跨列表去重（`Places.dedupeVenues`：名字相同或一个是另一个的完整前缀且≥5 字、100 m 内）；DOHMH 原始分类改友好标签（`Places.cuisineLabel`）；Café/Dessert 去掉零售（`Places.isRetail`）。
+- match 文案：「2 of 4 have swiped · X haven't swiped yet」，修了「You hasn't」。
+- 「Reserve」只在真订位平台出现，否则叫「Website」。
+- 筛选：All / Open then / 本站最多的 5 类 / More ▾。
+- 9 位房间码（`CODE_LEN`），路由和加入接受 6–10 位。
+- 实时同步兜底：频道没连上时每 20 秒轮询；broadcast 防抖（立即一次 + 800ms 内最多再一次）。
+- **migration 003 已在生产执行**：房间码约束 6–10 位、`meet_valid_code`、每人 500 票 / 每房 3000 票、每房 30 人、投票快照 ≤2000 字节。
+- 照片白名单收紧：共享托管域名（S3/CloudFront/googleapis/fbcdn 等）要求桶名/路径与餐厅官网名匹配；`scripts/photo_report.py` 看会丢多少（约 118/7808，下次月度构建生效）。
+- 数据骤减保护：新一轮地点数 < 上次 70% 拒绝写入。
+- 保活任务改为调 `get_room`（锁表后读表会 401），已手动触发跑通。
+
+council 提出但**未做**：首页精简（等设计图拍板）；建房按 IP 限流（Vercel 函数/Turnstile）；照片缩略图转存+审核；账本 compare-and-set；坐标精度降到 ~100 m；90 天清理房间的 pg_cron；Supabase Pro / Vercel Pro（用户暂不升级；Vercel Hobby 条款是非商业用途）；比赛侧：真实用户牵引测试（5–10 个 NYU 群发链接，统计第二人加入率 / match 率 / 两周复用）、商业模式页、PH 素材。
 
 ## 4. 还没做完 / 等用户的（按顺序）
 
