@@ -849,3 +849,17 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
   #app:has(> .screen > .content.home) .tabbar a:hover { color: var(--green); }
   #app:has(> .screen > .content.home) .tabbar svg { width: 18px; height: 18px; }
 }
+
+/* --- UX fixes: settle-up paid rows, amount hint, invitee header, filter "More" --- */
+.pay-row.is-paid .txt b, .pay-row.is-paid .amt { text-decoration: line-through; color: var(--ink-soft); }
+.pay-row .paid-note { display: block; font-size: 12px; font-weight: 700; color: var(--green-mid); }
+.settle-panel.settled { border-color: var(--line-soft); }
+.settle-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 10px 14px;
+  border: 1.5px solid var(--green-mid); border-radius: var(--r-lg); background: var(--card); color: var(--green); font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
+.settle-link span { font-weight: 600; font-size: 13px; }
+.amount-total { min-height: 18px; margin-top: -6px; color: var(--green); font-weight: 600; }
+.panel.invitee { gap: 10px; border-color: var(--green-mid); }
+.invitee-k { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--green-mid); }
+.invitee-meet { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; color: var(--ink); }
+.panel.invitee-next { gap: 10px; padding: 12px; }
+.filters .chip-more { background: transparent; border-style: dashed; color: var(--green); font-weight: 600; }
