@@ -243,7 +243,7 @@ test('Union Sq has plenty of sit-down places and no chain coffee', () => {
 // --- food groups -------------------------------------------------------------
 test('every cuisine in the places data maps to a food group (or is meant to be "other")', () => {
   const fs = require('fs'), vm = require('vm');
-  const ctx = { window: { PintuSubway: {} } }; ctx.window.window = ctx.window;
+  const ctx = { window: { PintuSubway: {}, URL } }; ctx.window.window = ctx.window;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/places.js'), 'utf8'), ctx.window);
   const P = ctx.window.PintuPlaces;
   const meantOther = new Set(['African', 'Ethiopian', 'Jewish/Kosher', 'Other', 'Fusion']);
@@ -429,7 +429,7 @@ test('station boroughs: known stops land on the right side', () => {
 // --- chains go to the back of the deck ---------------------------------------
 const placesJs = () => {
   const fs = require('fs'), vm = require('vm');
-  const ctx = { window: { PintuSubway: {} } }; ctx.window.window = ctx.window;
+  const ctx = { window: { PintuSubway: {}, URL } }; ctx.window.window = ctx.window;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/places.js'), 'utf8'), ctx.window);
   return ctx.window.PintuPlaces;
 };
@@ -465,6 +465,60 @@ test('orderVenues: photo, hours, rest, then chains; distance order kept', () => 
     ['Photo Place', 'Hours Place', 'Tiny Trattoria', 'Other Place', 'Chipotle Mexican Grill #12', 'Shake Shack']);
   assert.deepStrictEqual(out.map((x) => x.chain), [false, false, false, false, true, true]);
   assert.strictEqual(P.orderVenues(list, null).length, 6, 'no chain list keeps every place');
+});
+
+test('notSwipedText: You vs a name, singular vs plural', () => {
+  const Plan = require('../js/plan.js');
+  assert.strictEqual(Plan.notSwipedText([{ name: 'Cai', you: true }]), "You haven't swiped yet");
+  assert.strictEqual(Plan.notSwipedText([{ name: 'You', you: false }]), "You haven't swiped yet");
+  assert.strictEqual(Plan.notSwipedText([{ name: 'Dee' }]), "Dee hasn't swiped yet");
+  assert.strictEqual(Plan.notSwipedText([{ name: 'Dee' }, { name: 'Eve' }]), "Dee and Eve haven't swiped yet");
+  assert.strictEqual(Plan.notSwipedText([{ name: 'A', you: true }, { name: 'Eve' }]), "You and Eve haven't swiped yet");
+  assert.strictEqual(Plan.notSwipedText([{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }]), "A, B and 2 more haven't swiped yet");
+  assert.strictEqual(Plan.notSwipedText([]), '');
+  assert.strictEqual(Plan.swipedCountText(2, 4), '2 of 4 have swiped');
+  assert.strictEqual(Plan.swipedCountText(1, 3), '1 of 3 has swiped');
+  assert.strictEqual(Plan.swipedCountText(0, 3), '');
+});
+test('cuisineLabel gives friendly names for DOHMH categories', () => {
+  const P = placesJs();
+  assert.strictEqual(P.cuisineLabel('Soups/Salads/Sandwiches'), 'Sandwiches & salads');
+  assert.strictEqual(P.cuisineLabel('Bakery Products/Desserts'), 'Bakery');
+  assert.strictEqual(P.cuisineLabel('Coffee/Tea'), 'Coffee');
+  assert.strictEqual(P.cuisineLabel('Juice, Smoothies, Fruit Salads'), 'Juice & smoothies');
+  assert.strictEqual(P.cuisineLabel('Hamburgers'), 'Burgers');
+  assert.strictEqual(P.cuisineLabel('Thai'), 'Thai');
+  assert.strictEqual(P.cuisineLabel(''), '');
+  const fs = require('fs'), dir = path.join(__dirname, '../data/places');
+  for (const f of fs.readdirSync(dir)) for (const r of require(path.join(dir, f)).p) {
+    const l = P.cuisineLabel(r[2]);
+    assert(l && !l.includes("/") && (l === "BBQ" || l !== l.toUpperCase()), r[2] + " -> " + l);
+  }
+});
+test('isBookingUrl only accepts real booking providers', () => {
+  const P = placesJs();
+  for (const u of ['https://resy.com/cities/ny/x', 'https://www.opentable.com/r/x', 'https://www.exploretock.com/x', 'https://www.tock.com/x',
+    'https://www.sevenrooms.com/reservations/x', 'https://www.yelp.com/reservations/x']) assert(P.isBookingUrl(u), u);
+  for (const u of ['https://joespizza.com', 'https://www.yelp.com/biz/x', 'https://notresy.com/', 'https://resy.com.evil.io/', 'nonsense', ''])
+    assert(!P.isBookingUrl(u), u);
+});
+test('dedupeVenues: same venue in food and Night out shows once', () => {
+  const P = placesJs();
+  const food = { id: 'n1', name: 'Flight Club', kind: 'restaurant', lat: 40.7350, lon: -73.9900, image: '', hours: '', group: 'american' };
+  const fun = { id: 'f1', name: 'Flight Club Darts', kind: 'fun', lat: 40.7351, lon: -73.9901, image: '', hours: 'Mo-Su 12:00-23:00', group: 'bar' };
+  const far = { id: 'f2', name: 'Flight Club Darts', kind: 'fun', lat: 40.7450, lon: -73.9900, image: '', hours: '', group: 'bar' };
+  const other = { id: 'n2', name: 'Flight Deck Cafe', kind: 'restaurant', lat: 40.7350, lon: -73.9900, image: '', hours: '', group: 'cafe' };
+  const out = P.dedupeVenues([food, other, fun, far]);
+  assert.deepStrictEqual(Array.from(out.map((v) => v.id)), ['f1', 'n2', 'f2']);
+  assert.strictEqual(P.dedupeVenues([food, Object.assign({}, food, { id: 'n9' })]).length, 1);
+});
+test('retail names are kept out of Café & Dessert only', () => {
+  const P = placesJs();
+  assert(P.isRetail({ name: 'Nespresso Boutique', group: 'cafe' }));
+  assert(P.isRetail({ name: 'Barnes & Noble Cafe', group: 'cafe' }));
+  assert(P.isRetail({ name: 'Starbucks', group: 'dessert' }));
+  assert(!P.isRetail({ name: 'Starbucks Thai Kitchen', group: 'asian' }));
+  assert(!P.isRetail({ name: 'Cafe Reggio', group: 'cafe' }));
 });
 
 // --- ledger origin and merge ----------------------------------------------------

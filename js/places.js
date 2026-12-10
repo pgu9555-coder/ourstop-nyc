@@ -98,10 +98,77 @@
       seenName[k] = true;
       return true;
     });
+    // Obvious retail doesn't belong under Café / Dessert; one venue listed in
+    // both the food deck and Night out shows once.
+    list = list.filter(function (v) { return !isRetail(v); });
+    list = dedupeVenues(list.concat(fun));
     // Richest cards first, chains last (see orderVenues).
-    list = orderVenues(list.concat(fun), chainSet);
+    list = orderVenues(list, chainSet);
     cache[key] = list;
     return list;
+  }
+
+  // Shops and big chains that the health inspection files under Coffee/Tea or
+  // Bakery but that aren't somewhere to meet friends. Only checked for Café & Dessert.
+  var RETAIL_NAMES = /\b(nespresso|barnes\s*(&|and)?\s*noble|starbucks|dunkin|tim hortons?|krispy kreme|duane reade|walgreens|cvs|7[- ]?eleven|whole foods|trader joe'?s|apple store|target|walmart|costco|ikea)\b/i;
+  function isRetail(v) {
+    var g = v && v.group, top = PARENT[g] || g;
+    return (top === 'cafe' || top === 'dessert') && RETAIL_NAMES.test(v.name || '');
+  }
+
+  function normName(n) {
+    return String(n == null ? '' : n).toLowerCase().replace(/&/g, ' and ').replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, '');
+  }
+  function metersBetween(a, b) {
+    var R = 6371000, rad = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  function sameVenueName(a, b) {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    var short = a.length <= b.length ? a : b, long = short === a ? b : a;
+    return short.length >= 5 && long.indexOf(short) === 0;   // "flightclub" / "flightclubdarts"
+  }
+  function richness(v) { return (v.image ? 2 : 0) + (v.hours ? 1 : 0) + (v.kind === 'fun' ? 0.5 : 0); }
+  /** Drops a venue when another one with the same (or prefix-same) normalized
+   *  name lies within 100 m. Keeps the card with the photo / hours (a night-out
+   *  entry wins a tie); order of the survivors is unchanged. */
+  function dedupeVenues(list) {
+    var out = [];
+    (list || []).forEach(function (v) {
+      var key = normName(v.name), hit = -1;
+      for (var i = 0; i < out.length; i++) {
+        var o = out[i];
+        if (sameVenueName(key, o.key) && o.v.lat != null && v.lat != null && metersBetween(o.v, v) <= 100) { hit = i; break; }
+      }
+      if (hit < 0) out.push({ v: v, key: key });
+      else if (richness(v) > richness(out[hit].v)) out[hit] = { v: v, key: key };
+    });
+    return out.map(function (o) { return o.v; });
+  }
+
+  // Friendly names for the raw NYC health-inspection cuisine labels.
+  var CUISINE_LABEL = {
+    'Soups/Salads/Sandwiches': 'Sandwiches & salads', 'Sandwiches/Salads/Mixed Buffet': 'Sandwiches & salads',
+    'Soups': 'Soups', 'Sandwiches': 'Sandwiches', 'Salads': 'Salads',
+    'Bakery Products/Desserts': 'Bakery', 'Frozen Desserts': 'Ice cream & frozen treats', 'Nuts/Confectionary': 'Sweets',
+    'Coffee/Tea': 'Coffee', 'Juice, Smoothies, Fruit Salads': 'Juice & smoothies', 'Bagels/Pretzels': 'Bagels',
+    'Pancakes/Waffles': 'Pancakes & waffles', 'Hamburgers': 'Burgers', 'Hotdogs': 'Hot dogs', 'Hotdogs/Pretzels': 'Hot dogs',
+    'Pizza': 'Pizza', 'Chicken': 'Chicken', 'Donuts': 'Donuts', 'Barbecue': 'BBQ', 'Steakhouse': 'Steakhouse',
+    'Asian/Asian Fusion': 'Asian fusion', 'Chinese/Japanese': 'Chinese & Japanese', 'Chinese/Cuban': 'Chinese & Cuban',
+    'Latin American': 'Latin', 'Tex-Mex': 'Tex-Mex', 'Jewish/Kosher': 'Jewish deli', 'Creole/Cajun': 'Cajun & Creole',
+    'Other': 'Eatery', 'Fusion': 'Fusion', 'New American': 'New American', 'New French': 'French', 'Haute Cuisine': 'Fine dining',
+    'Southeast Asian': 'Southeast Asian', 'Soul Food': 'Soul food', 'Eastern European': 'Eastern European',
+  };
+  /** "Soups/Salads/Sandwiches" -> "Sandwiches & salads"; unknown labels pass through ('' for none). */
+  function cuisineLabel(c) {
+    c = String(c == null ? '' : c).trim();
+    if (!c) return '';
+    if (CUISINE_LABEL[c]) return CUISINE_LABEL[c];
+    return c.indexOf('/') >= 0 ? c.split('/').map(function (x) { return CUISINE_LABEL[x] || x; }).join(' & ') : c;
   }
 
   /** Chain-matching key; same as chain_key() in scripts/build_places.py:
@@ -269,6 +336,15 @@
     return /^https?:\/\//i.test(u) ? u : '';
   }
 
+  // Only these count as somewhere you can actually book a table.
+  function isBookingUrl(u) {
+    try {
+      var x = new URL(u), h = x.hostname.toLowerCase().replace(/^www\./, '');
+      if (/(^|\.)(resy\.com|opentable\.com|exploretock\.com|tock\.com|sevenrooms\.com)$/.test(h)) return true;
+      return /(^|\.)yelp\.com$/.test(h) && /^\/reservations/.test(x.pathname);
+    } catch (e) { return false; }
+  }
+
   function googleMapsLink(v) {
     return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(v.address ? v.name + ', ' + v.address + ', New York' : v.name + ' ' + v.lat + ',' + v.lon);
   }
@@ -300,5 +376,6 @@
 
   root.PintuPlaces = { geocode: geocode, venues: venues, googleMapsLink: googleMapsLink, safeUrl: safeUrl, KINDS: KINDS,
     GROUPS: GROUPS, SUB_LABEL: SUB_LABEL, NOT_MEALS: NOT_MEALS, GROUP_OF: GROUP_OF, groupOf: groupOf, nameGroup: nameGroup, topGroup: topGroup,
+    cuisineLabel: cuisineLabel, isBookingUrl: isBookingUrl, dedupeVenues: dedupeVenues, isRetail: isRetail,
     dataUpdatedHTML: dataUpdatedHTML, chainKey: chainKey, orderVenues: orderVenues };
 })(window);
