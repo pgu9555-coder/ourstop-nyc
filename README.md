@@ -1,21 +1,78 @@
+<p align="center">
+  <img src="docs/readme/banner.png" alt="OurStop: the fair place to meet in NYC" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://pintu-nyc.vercel.app"><b>Try it live →</b></a> &nbsp;·&nbsp;
+  <a href="https://pintu-nyc.vercel.app/#/demo">Demo room (no friends needed)</a> &nbsp;·&nbsp;
+  <a href="#for-developers">For developers</a>
+</p>
+
+<p align="center">
+  <img alt="Free" src="https://img.shields.io/badge/price-free-0F3D36">
+  <img alt="No sign-up" src="https://img.shields.io/badge/accounts-none-0F3D36">
+  <img alt="Vanilla JS" src="https://img.shields.io/badge/stack-vanilla%20JS-C2603E">
+  <img alt="MIT" src="https://img.shields.io/badge/license-MIT-B8892B">
+</p>
+
 # OurStop
 
-![OurStop: the fair place to meet in New York](img/share.png)
+**Picking where to meet in New York always ends with someone riding the train for an hour.**
+OurStop fixes that. Send your friends one link, everyone adds where they're coming
+from, and OurStop uses real MTA subway schedules to find the stop where *nobody's*
+trip is long. Then the group swipes on restaurants and night-out spots near that
+stop, and when everyone likes the same place it's a match. After dinner, a shared
+ledger splits the bill with NYC sales tax, tip and Venmo links.
 
-**Live:** https://pintu-nyc.vercel.app
+No app to install, no accounts, no ads, no tracking.
 
-OurStop finds the fair place to meet in New York. Everyone in the group adds
-where they're coming from, and OurStop uses real MTA subway schedules to find the
-stop where nobody's trip is too long. Then the group swipes on restaurants and
-things to do near that stop. When everyone likes the same place, it's a match.
-Afterwards a trip ledger splits the bill, with NYC sales tax, tip and Venmo
-links. It's free, there are no accounts, and a room is just a short room code
-you share with friends.
+<p align="center">
+  <img src="docs/readme/screens.png" alt="Four steps: share one link, get the fair stop, swipe till it's a match, lock the plan" width="100%">
+</p>
 
-The app is plain HTML, CSS and JavaScript with no framework and no bundler.
-Data is prebuilt into static JSON files.
+<table>
+<tr>
+<td width="62%" valign="top">
 
-## Screens
+### What it does
+
+- 🚇 **Fair stop, not just the midpoint.** Ranks stations by the *longest* trip in
+  the group, using MTA timetables for weekday, weekend, evening and late night.
+- 🍜 **Swipe together.** 17,000+ NYC restaurants (from city health-inspection data)
+  plus 1,700+ bars, karaoke spots and shows. "Open then" filters by when you're actually going.
+- 💘 **It's a match.** When everyone who voted likes a place, the plan locks for the
+  whole group, with each person's route and time.
+- 🧾 **Split the bill.** Trip ledger with NYC 8.875% tax, tip and one-tap Venmo.
+- 🔗 **One link, live.** Changes show up on everyone's phone in about a second.
+- 🔒 **Private by design.** No sign-in, no cookies, no analytics. Rooms are only
+  reachable with their code.
+
+</td>
+<td width="38%" valign="top" align="center">
+
+<img src="docs/readme/demo.gif" alt="OurStop demo: from starting points to a locked plan" width="240">
+
+<sub>The whole night, decided in one link</sub>
+
+</td>
+</tr>
+</table>
+
+### Built with
+
+Plain HTML, CSS and JavaScript (no framework, no bundler) · Supabase (Postgres +
+Realtime, locked down to room-code functions) · Leaflet + OpenStreetMap · MTA GTFS ·
+NYC Open Data · GitHub Actions for a monthly data refresh · Vercel.
+
+<a id="for-developers"></a>
+
+## For developers
+
+The rest of this page is the technical guide: screens, the fair-stop algorithm,
+the data pipeline and how to run it yourself.
+
+### Screens
+
 
 Each screen is a hash route in `js/app.js` (see the route table at the top of
 that file). The approved 390px mockups the UI follows are in `design/v1/`.
@@ -34,7 +91,7 @@ that file). The approved 390px mockups the UI follows are in `design/v1/`.
 | `#/trips` | My trips: rooms this browser has opened, plus Tools (trip ledger, spinner) and Backup & restore |
 | `#/privacy`, `#/terms`, `#/contact` | Privacy, Terms and Contact |
 
-## How the fair stop is computed
+### How the fair stop is computed
 
 `js/subway.js` loads `data/subway.json`, a compact station graph built from the
 MTA subway GTFS feed, with separate service for weekday, weekend, evening and
@@ -59,7 +116,7 @@ Short trips may simply be walked. Then:
 Times are schedule-based estimates, not live service. Without place counts the
 app falls back to ranking by time alone.
 
-## Code layout
+### Code layout
 
 | Path | What it is |
 |---|---|
@@ -83,7 +140,7 @@ app falls back to ranking by time alone.
 | `tests/run.js` | Tests for travel times, ranking, bill split, hours and data shape |
 | `vendor/` | Leaflet 1.9.4 and supabase-js 2.45.4, served locally (no CDN) |
 
-## Data pipeline
+### Data pipeline
 
 Places are refreshed monthly by `.github/workflows/places-data.yml` (GitHub
 Actions, on the 3rd of each month and whenever a builder script changes). It runs:
@@ -105,7 +162,7 @@ Photos come, first found wins, from the OpenStreetMap place's `image` /
 `wikimedia_commons` tag, its Wikidata image, then the place's own website
 (share image and large images). Logos, menus and flat graphics are dropped.
 
-### Photo mirroring and moderation
+#### Photo mirroring and moderation
 
 `scripts/mirror_photos.py` runs in the monthly job after `build_fun.py`. Cards
 never hotlink restaurant sites: each unique photo URL is downloaded once
@@ -138,7 +195,7 @@ python3 scripts/build_subway.py gtfs data/subway.json
 python3 scripts/build_venues.py data/subway.json data/venues.json
 ```
 
-## Data sources and licences
+### Data sources and licences
 
 - **Restaurants:** NYC DOHMH Restaurant Inspection Results, via NYC Open Data
   (dataset `43nn-pn8j`), published under the NYC Open Data terms of use.
@@ -154,7 +211,7 @@ python3 scripts/build_venues.py data/subway.json data/venues.json
 OurStop is not affiliated with the MTA, the City of New York, OpenStreetMap,
 OpenTable, Resy or Venmo.
 
-## Privacy
+### Privacy
 
 No accounts, no sign-in, no ads, no analytics, no tracking scripts and no
 cookies. Location is read only when you tap Locate. A room holds what the group
@@ -163,7 +220,7 @@ expenses); My trips and your name stay in this browser's local storage. The
 full, plain-English policy is the in-app Privacy page (`#/privacy`), and it is
 kept in step with what the code actually does.
 
-## Run it locally
+### Run it locally
 
 ```bash
 python3 -m http.server 8000
@@ -184,7 +241,7 @@ Run the tests:
 node tests/run.js
 ```
 
-## Real-time rooms (Supabase)
+### Real-time rooms (Supabase)
 
 1. Create a Supabase project.
 2. SQL Editor: run `supabase/schema.sql` (tables `meet_rooms`, `meet_people`,
@@ -202,20 +259,20 @@ need the room code, and live sync is an empty "changed" broadcast on
 `room:<code>`. Creating rooms is capped at about 120 per minute across the
 whole site (a coarse abuse brake, not per-user rate limiting).
 
-## Optional: Google Maps photos
+### Optional: Google Maps photos
 
 `api/photo.js` can look up a Google Places photo for cards without one. It is
 off (`GOOGLE_PHOTOS: false` in `js/config.js`). Turning it on needs a
 `GOOGLE_PLACES_KEY` environment variable in Vercel (Google bills each photo
 shown) and an update to the Privacy page.
 
-## Deploy
+### Deploy
 
 Pushing to `main` deploys to Vercel (`vercel.json`: build command
 `npm run vercel-build`, output `dist/`). `vercel.json` sets a strict Content
 Security Policy, so any new outside domain must be added there too.
 
-## Contributing
+### Contributing
 
 Issues and pull requests are welcome.
 
@@ -227,6 +284,6 @@ Issues and pull requests are welcome.
   change the builder in `scripts/`.
 - Never commit secrets; the browser only ever gets the Supabase anon key.
 
-## Licence
+### Licence
 
 [MIT](LICENSE) © 2026 Pintu NYC contributors. Data keeps its own licences (above).
