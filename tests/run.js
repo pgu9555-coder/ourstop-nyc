@@ -311,7 +311,7 @@ test('night-out files, when built, have sane rows', () => {
   for (const f of fs.readdirSync(dir)) {
     for (const r of require(path.join(dir, f)).p) {
       assert(r.length === 12 && r[1] && types.has(r[2]) && r[7] <= 800, JSON.stringify(r));
-      assert(r[10] === '' || /^https:\/\//.test(r[10]));
+      assert(r[10] === '' || /^https:\/\//.test(r[10]) || /^img\/p\/[0-9a-f]{16}\.webp$/.test(r[10]), 'photo: ' + r[10]);
     }
   }
 });
