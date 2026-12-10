@@ -185,7 +185,7 @@ def clean_row(r, spam_sites=()):
     if (site and (site in spam_sites or is_spam_url(site))) or is_spam_url(img):
         r[9] = r[10] = r[11] = ""
         return "site"
-    if img and not photo_host_ok(img, site):
+    if img and not img.startswith("img/p/") and not photo_host_ok(img, site):   # img/p/: our own mirrored copy
         r[10] = ""
         return "photo"
     return ""

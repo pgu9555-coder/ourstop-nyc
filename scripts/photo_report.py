@@ -68,7 +68,9 @@ def main(argv):
             if len(r) < 11 or not r[10]:
                 continue
             before += 1
-            if photo_host_ok(r[10], r[9] if len(r) > 9 else ""):
+            if r[10].startswith("img/p/"):    # already mirrored by mirror_photos.py
+                kept += 1
+            elif photo_host_ok(r[10], r[9] if len(r) > 9 else ""):
                 kept += 1
             else:
                 dropped.append((os.path.basename(os.path.dirname(f)) + "/" + os.path.basename(f), r[1], r[9], r[10]))
