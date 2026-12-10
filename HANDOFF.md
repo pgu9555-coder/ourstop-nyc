@@ -1,6 +1,6 @@
 # Pintu NYC 交接说明（给接手的 Claude）
 
-> 最后更新 2026-12-10：council 第三轮修复上线（见 §3a）；数据库锁定 + migration 003 已上线；Supabase 每日保活（get_room）。先读完这份，再动代码。用户用中文沟通，回复请用中文，简短直接。
+> 最后更新 2026-12-10：照片已转存到本站并经 NudeNet 审核（2,018 张，见 §3b）；首页精简上线；council 第三轮修复上线（见 §3a）；数据库锁定 + migration 003 已上线；Supabase 每日保活（get_room）。先读完这份，再动代码。用户用中文沟通，回复请用中文，简短直接。
 
 ## 1. 这是什么
 
@@ -83,6 +83,10 @@ council 提出但**未做**：首页精简（等设计图拍板）；建房按 I
 - 只跑转存：Actions → Refresh places data → Run workflow → `mirror_only: true`。
 - 合并后要做：跑一次 mirror_only → 把 Privacy 页 Place photos 一段改成「我们每月下载并审核一次，由 Pintu 自己提供」→ 评估是否把 CSP `img-src` 的 `https:` 收紧（地图底图和 Google 照片还需要）。
 - 注意：`scripts/__pycache__` 里有被提交的 .pyc（历史遗留），别再往里加。
+
+- **首页精简已上线**（用户批准设计图）：首页只留 hero + 「Got a link or code from a friend?」+「Tools in Trips →」；账本、转盘、备份恢复移到 Trips 页「Tools」区。
+- **照片转存首次运行完成（2026-12-10）**：2,094 个照片地址 → 2,018 张存为 `img/p/*.webp`（共 ~41MB），24 张被 NudeNet 拦下（看文件名多为食物照误判，约 1%，阈值 0.30 保持保守），4 张太小，48 张下载失败（多为 Wikimedia 429 限流）。线上卡片不再请求任何餐厅官网图片。CSP `img-src` 已收紧为 `'self' data: tile.openstreetmap.org server.arcgisonline.com *.googleusercontent.com`（后者留给将来的 Google 照片）。Privacy 页文案已更新。
+- 可改进：Wikimedia 下载加带联系方式的 User-Agent 并降速，减少 429。
 
 ## 4. 还没做完 / 等用户的（按顺序）
 

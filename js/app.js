@@ -468,8 +468,8 @@
           '<b>Map tiles:</b> from OpenStreetMap\'s tile servers, or Esri\'s if OpenStreetMap can\'t be reached. They see which map area you view.',
           '<b>Font:</b> IBM Plex Sans, from Google Fonts.',
           (googlePhotosOn()
-            ? '<b>Place photos:</b> some cards show the photo a restaurant publishes on its own website; others show a photo from Google Maps, looked up by Pintu\'s server from the place\'s name and location (nothing about you is sent). Your phone loads the picture from that website or from Google, which can see your IP address.'
-            : '<b>Place photos:</b> cards show the photo a restaurant publishes on its own website (or on OpenStreetMap / Wikimedia). Your phone loads the picture from that site, which can see your IP address. Places without a photo show a drawing instead.'),
+            ? '<b>Place photos:</b> most cards show a photo the restaurant published on its own website (or on OpenStreetMap / Wikimedia). Pintu copies it once a month, checks it with an automatic content filter, and serves a small copy from this site, so your phone never contacts the restaurant\'s website. Some other cards show a photo from Google Maps, looked up by Pintu\'s server from the place\'s name and location (nothing about you is sent); your phone loads that picture from Google, which can see your IP address.'
+            : '<b>Place photos:</b> cards show a photo the restaurant published on its own website (or on OpenStreetMap / Wikimedia). Pintu copies it once a month, checks it with an automatic content filter, and serves a small copy from this site, so your phone never contacts the restaurant\'s website. Places without a photo show a drawing instead.'),
           '<b>Links:</b> booking sites, restaurant websites, Google Maps and Venmo open only when you tap them. Venmo links include the room name as the payment note. Those sites have their own privacy policies.',
         ])) +
       infoCard('Ads, analytics and cookies',
