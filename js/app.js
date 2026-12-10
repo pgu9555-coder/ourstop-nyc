@@ -207,7 +207,7 @@
   // ------------------------------------------------------------ routing
   function parseRoute(hash) {
     var h = (hash || '').replace(/^#/, '').replace(/\/+$/, '');
-    var m = h.match(/^\/r\/([A-Za-z0-9]{6})(?:\/(spots|food|room|ledger))?$/i);
+    var m = h.match(/^\/r\/([A-Za-z0-9]{6,10})(?:\/(spots|food|room|ledger))?$/i);
     if (m) {
       var sub = (m[2] || '').toLowerCase();
       return { name: { '': 'where', spots: 'spots', food: 'food', room: 'share', ledger: 'ledger' }[sub], code: m[1].toUpperCase() };
@@ -333,7 +333,7 @@
           '<label class="grow"><span class="sr">Your name</span>' +
             '<input class="input" name="me" maxlength="40" placeholder="Your name" autocomplete="given-name" value="' + esc(savedName()) + '"></label>' +
           '<div class="input-row grow"><label class="grow" style="display:block"><span class="sr">Room code</span>' +
-            '<input class="input code num" name="code" maxlength="9" placeholder="Room code" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>' +
+            '<input class="input code num" name="code" maxlength="14" placeholder="Room code" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>' +
           '<button class="btn btn-outline" type="submit">Join</button></div>' +
         '</div>' +
       '</form>' +
@@ -417,7 +417,7 @@
   function handleJoinHome(form) {
     var name = form.me.value.trim();
     var code = cleanCode(form.code.value);
-    if (!/^[A-Z0-9]{6}$/.test(code)) { toast('Codes are 6 letters and numbers.'); return; }
+    if (!/^[A-Z0-9]{6,10}$/.test(code)) { toast('Room codes are 6 to 10 letters and numbers.'); return; }
     if (!name) { toast('Add your name so the group knows who you are.'); return; }
     lsSet('pintu_name', name);
     location.hash = '#/r/' + code;
@@ -630,7 +630,7 @@
         '</form>' +
         '<form class="input-row" id="joinRoomForm">' +
           '<label class="grow" style="display:block"><span class="sr">Room code</span>' +
-            '<input class="input code num" name="code" maxlength="9" placeholder="6-character code" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>' +
+            '<input class="input code num" name="code" maxlength="14" placeholder="Room code" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>' +
           '<button class="btn btn-outline" type="submit">Join room</button>' +
         '</form>' +
       '</section>' +
@@ -2669,7 +2669,7 @@
     if (f.id === 'createForm') return createRoomFromForm(f);
     if (f.id === 'joinRoomForm') {
       var code = cleanCode(f.code.value);
-      if (!/^[A-Z0-9]{6}$/.test(code)) { toast('Codes are 6 letters and numbers.'); return; }
+      if (!/^[A-Z0-9]{6,10}$/.test(code)) { toast('Room codes are 6 to 10 letters and numbers.'); return; }
       var typed = $('#createForm input[name="me"]');
       if (typed && typed.value.trim()) lsSet('pintu_name', typed.value.trim());
       location.hash = '#/r/' + code;

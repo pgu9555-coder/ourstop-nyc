@@ -15,11 +15,12 @@
   'use strict';
 
   var ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  var CODE_LEN = 9;   // new rooms; the database and the client accept 6-10 (old rooms are 6)
 
   function newCode() {
-    var bytes = new Uint8Array(6), s = '';
+    var bytes = new Uint8Array(CODE_LEN), s = '';
     (root.crypto || window.crypto).getRandomValues(bytes);
-    for (var i = 0; i < 6; i++) s += ALPHABET[bytes[i] % ALPHABET.length];
+    for (var i = 0; i < CODE_LEN; i++) s += ALPHABET[bytes[i] % ALPHABET.length];
     return s;
   }
 
@@ -102,22 +103,58 @@
   // whenever the channel comes back (SUBSCRIBED after the first time) or reports
   // trouble; realtime-js rejoins by itself after CHANNEL_ERROR / TIMED_OUT, but
   // a CLOSED channel stays closed, so rebuild it with a growing delay.
-  CloudStore.prototype.subscribe = function (code, onChange) {
+  // Fallback: while the channel is not SUBSCRIBED (error / timed out / closed, or
+  // never subscribed within joinWaitMs) onChange() is also called every pollMs, and
+  // that stops as soon as it is SUBSCRIBED again or the caller unsubscribes.
+  // Bursts of "changed" signals are collapsed: the first one reloads at once, the
+  // rest inside debounceMs produce a single trailing reload.
+  // opts (tests only): {debounceMs, pollMs, joinWaitMs}.
+  CloudStore.prototype.subscribe = function (code, onChange, opts) {
+    opts = opts || {};
+    var DEBOUNCE = opts.debounceMs != null ? opts.debounceMs : 800;
+    var POLL = opts.pollMs != null ? opts.pollMs : 20000;
+    var JOIN_WAIT = opts.joinWaitMs != null ? opts.joinWaitMs : 10000;
     var db = this.db, ch = null, stopped = false, joinedOnce = false, retryTimer = 0, delay = 2000;
+    var live = false, pollTimer = 0, joinTimer = 0, lastFire = -Infinity, trailTimer = 0;
+
+    function fire() {                        // rate limit: at most one onChange per DEBOUNCE ms
+      if (stopped) return;
+      var now = Date.now();
+      if (now - lastFire >= DEBOUNCE) { lastFire = now; onChange(); return; }
+      if (trailTimer) return;                // a trailing reload is already queued
+      trailTimer = setTimeout(function () {
+        trailTimer = 0;
+        if (stopped) return;
+        lastFire = Date.now();
+        onChange();
+      }, DEBOUNCE - (now - lastFire));
+    }
+    function startPolling() {
+      if (stopped || live || pollTimer) return;
+      pollTimer = setInterval(fire, POLL);
+    }
+    function stopPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = 0; } }
     function join() {
       ch = db.channel('room:' + code);
-      ch.on('broadcast', { event: 'changed' }, function () { onChange(); });
+      ch.on('broadcast', { event: 'changed' }, fire);
       var mine = ch;
+      clearTimeout(joinTimer);
+      if (!live) joinTimer = setTimeout(function () { if (!live) startPolling(); }, JOIN_WAIT);
       ch.subscribe(function (status) {
         if (stopped || mine !== ch) return;
         if (status === 'SUBSCRIBED') {
           delay = 2000;
-          if (joinedOnce) onChange();     // back after a drop: catch up on what we missed
+          live = true;
+          clearTimeout(joinTimer);
+          stopPolling();
+          if (joinedOnce) fire();            // back after a drop: catch up on what we missed
           joinedOnce = true;
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          onChange();
+          live = false; startPolling();
+          fire();
         } else if (status === 'CLOSED') {
-          onChange();
+          live = false; startPolling();
+          fire();
           clearTimeout(retryTimer);
           retryTimer = setTimeout(function () {
             if (stopped || mine !== ch) return;
@@ -130,7 +167,11 @@
       });
     }
     join();
-    return function () { stopped = true; clearTimeout(retryTimer); if (ch) db.removeChannel(ch); };
+    return function () {
+      stopped = true;
+      clearTimeout(retryTimer); clearTimeout(joinTimer); clearTimeout(trailTimer); stopPolling();
+      if (ch) db.removeChannel(ch);
+    };
   };
 
   // ---------------------------------------------------------------- local
@@ -245,7 +286,7 @@
   function parseBackup(data, current, knownMe) {
     var incoming = Array.isArray(data) ? data : (data && data.trips);
     if (!Array.isArray(incoming)) throw new Error('not a Pintu backup');
-    var CODE = /^[A-Z0-9]{6}$/, byCode = {}, added = 0;
+    var CODE = /^[A-Z0-9]{6,10}$/, byCode = {}, added = 0;
     (current || []).forEach(function (t) { if (t && t.code) byCode[t.code] = t; });
     incoming.forEach(function (t) {
       if (!t || typeof t.code !== 'string' || !CODE.test(t.code)) return;

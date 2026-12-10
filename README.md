@@ -9,7 +9,7 @@ where they're coming from, and Pintu uses real MTA subway schedules to find the
 stop where nobody's trip is too long. Then the group swipes on restaurants and
 things to do near that stop. When everyone likes the same place, it's a match.
 Afterwards a trip ledger splits the bill, with NYC sales tax, tip and Venmo
-links. It's free, there are no accounts, and a room is just a 6-character code
+links. It's free, there are no accounts, and a room is just a short room code
 you share with friends.
 
 The app is plain HTML, CSS and JavaScript with no framework and no bundler.
@@ -171,7 +171,7 @@ node tests/run.js
    `supabase/LOCKDOWN_STEPS.md`.
 3. Put the Project URL and anon public key in `js/config.js`.
 
-Rooms work like a shared link: anyone with the 6-character code can read and
+Rooms work like a shared link: anyone with the room code (9 characters; rooms made before migration 003 use 6) can read and
 edit that room, without signing in. Once 002b has run, the tables are not
 readable with the public key; the app goes through database functions that
 need the room code, and live sync is an empty "changed" broadcast on

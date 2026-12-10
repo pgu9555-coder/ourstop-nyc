@@ -523,7 +523,7 @@ testAsync('LocalStore: create, load, addPerson, vote, updateRoom round-trip', as
   const st = S.createStore({});
   assert.strictEqual(st.mode, 'local');
   const code = await st.createRoom('Ana’s meetup');
-  assert(/^[A-Z0-9]{6}$/.test(code), code);
+  assert(/^[A-Z0-9]{9}$/.test(code), code);
   let d = await st.load(code);
   assert.strictEqual(d.room.name, 'Ana’s meetup');
   same([d.people.length, d.votes.length], [0, 0]);
@@ -703,6 +703,81 @@ test('sw.js precaches every same-origin file index.html loads', () => {
   const missing = refs.filter((u) => !shell.includes(u));
   assert.deepStrictEqual(missing, [], 'add to SHELL in sw.js');
   for (const f of shell) if (f !== './') assert(fs.existsSync(path.join(__dirname, '..', f)), 'SHELL file missing: ' + f);
+});
+
+// --- photo host allowlist (scripts/build_extras.py photo_host_ok) --------------------
+const pyRun = (args) => require('child_process').spawnSync('python3', ['-I', path.join(__dirname, '../scripts/photo_report.py'), ...args], { encoding: 'utf8' });
+const hasPython = !(pyRun(['--selftest']).error);
+test('photo allowlist: rule accepts own domain + known CDNs, rejects strangers', () => {
+  if (!hasPython) return console.log('     (python3 not found, skipped)');
+  const r = pyRun(['--selftest']);
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+});
+test('photo allowlist: existing data/places + data/fun photos mostly pass (prints the drop count)', () => {
+  if (!hasPython) return console.log('     (python3 not found, skipped)');
+  const r = pyRun([path.join(__dirname, '../data')]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const o = JSON.parse(r.stdout.trim().split('\n')[0]);
+  console.log(`     photos ${o.photos_before} -> ${o.photos_after} (${o.would_drop} would be dropped; list: python3 -I scripts/photo_report.py --list)`);
+  assert(o.photos_before > 1000, 'expected photos in data');
+  assert(o.would_drop / o.photos_before < 0.05, 'more than 5% of photos fail the host rule: ' + JSON.stringify(o.dropped_hosts));
+});
+
+// --- CloudStore live-sync fallback ------------------------------------------------
+function fakeCloud(opts) {
+  const fs = require('fs'), vm = require('vm');
+  const channels = [];
+  const db = {
+    channel(name) {
+      const ch = { name, handlers: {}, cb: null,
+        on(t, f, h) { ch.handlers[f.event] = h; return ch; },
+        subscribe(cb) { ch.cb = cb; return ch; } };
+      channels.push(ch);
+      return ch;
+    },
+    removeChannel(ch) { ch.removed = true; },
+  };
+  const win = { crypto: require('crypto').webcrypto, localStorage: { getItem: () => null, setItem() {} },
+    addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout, setInterval, clearInterval, Date,
+    supabase: { createClient: () => db } };
+  win.window = win;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/store.js'), 'utf8'), win);
+  const st = win.PintuStore.createStore({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'k' });
+  return { st, channels };
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+testAsync('CloudStore.subscribe: polls while the channel is not SUBSCRIBED, stops when it is', async () => {
+  const { st, channels } = fakeCloud();
+  let n = 0;
+  const off = st.subscribe('ABCDEFGHJ', () => n++, { debounceMs: 10, pollMs: 40, joinWaitMs: 60 });
+  await sleep(30); assert.strictEqual(n, 0, 'no polling before the join wait');
+  await sleep(150); assert(n >= 2, 'never subscribed -> polls, got ' + n);
+  channels[0].cb('SUBSCRIBED');
+  await sleep(30); const after = n; await sleep(150);
+  assert.strictEqual(n, after, 'no more polling once SUBSCRIBED');
+  channels[0].cb('CHANNEL_ERROR');                     // immediate reload + polling resumes
+  await sleep(150); assert(n >= after + 3, 'polling resumed after CHANNEL_ERROR: ' + n);
+  channels[0].cb('SUBSCRIBED'); await sleep(30);
+  const again = n; await sleep(120); assert.strictEqual(n, again, 'stopped again');
+  channels[0].cb('TIMED_OUT'); await sleep(100); const t = n; assert(t > again);
+  off(); await sleep(120); assert.strictEqual(n, t, 'unsubscribe stops polling');
+  assert(channels[0].removed, 'channel removed');
+});
+testAsync('CloudStore.subscribe: bursts of "changed" collapse to a leading + one trailing reload', async () => {
+  const { st, channels } = fakeCloud();
+  let n = 0;
+  const off = st.subscribe('ABCDEFGHJ', () => n++, { debounceMs: 80, pollMs: 100000, joinWaitMs: 100000 });
+  channels[0].cb('SUBSCRIBED');
+  for (let i = 0; i < 20; i++) channels[0].handlers.changed();
+  assert.strictEqual(n, 1, 'first signal reloads at once');
+  await sleep(150);
+  assert.strictEqual(n, 2, 'the other 19 became one trailing reload, got ' + n);
+  await sleep(120);
+  channels[0].handlers.changed();
+  assert.strictEqual(n, 3, 'a signal after a quiet period reloads immediately');
+  off();
+  channels[0].handlers.changed(); await sleep(120);
+  assert.strictEqual(n, 3, 'nothing fires after unsubscribe');
 });
 
 // Sync tests above; async ones (store round-trips) run last, then the verdict.
