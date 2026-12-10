@@ -84,6 +84,7 @@ self.addEventListener('fetch', (event) => {
   const path = url.pathname.startsWith(scopePath) ? url.pathname.slice(scopePath.length) : url.pathname;
   if (path.startsWith('api/')) return;                        // never cache the API
   if (path.startsWith('img/p/')) return;                      // thumbnails: HTTP cache only, never the precache / shell cache
+  if (path.endsWith('.mp4')) return;                          // video: Safari needs the network's range responses
   if (path.startsWith('data/places/') || path.startsWith('data/fun/')) {
     event.respondWith(networkFirst(req));
     return;

@@ -334,6 +334,7 @@
         '<a href="#/privacy">Privacy</a><a href="#/terms">Terms</a><a href="#/contact">Contact</a>' +
       '</nav>' + footerHTML() + '</div>' +
       '</div>' + tabbar('home') + '</main>');
+    startHomeVideo();
   }
   // Wide screens only (CSS hides both below 1024px): facts row and a static phone
   // mock of the spots screen. Numbers come from the loaded data, not hard-coded.
@@ -358,40 +359,21 @@
       fact('No accounts', 'and no tracking') +
       '</ul>';
   }
+  // A 20-second silent loop of the real demo (starting points -> fair stop ->
+  // swipe -> match -> Go here), recorded from #/demo. Same phone frame on wide
+  // screens and, smaller, under the hero on phones. Reduced motion: poster only.
   function homeMockHTML() {
-    if (!subway) return '';
-    function st(id) { return subway.stations[stationIdx[id]]; }
-    function line(label) { return subway.routes.filter(function (r) { return r.label === label; })[0]; }
-    function legs(labels) {
-      return '<span class="bullets">' + labels.map(function (l) { return bullet(line(l)); })
-        .join('<span class="walk">›</span>') + '</span>';
-    }
-    var people = [['Mia', 0], ['Leo', 1], ['Ana', 2]];
-    function card(rank, id, max, rows, chosen) {
-      var s = st(id);
-      if (!s) return '';
-      return '<div class="option' + (chosen ? ' chosen' : '') + '"><div class="option-head"><span class="option-rank">' + rank + '</span>' +
-        '<div class="option-title"><div class="h">' + esc(s.name) + '</div>' + stationBullets(s) + placesHTML(s) + '</div>' +
-        '<div class="option-max"><div class="big num">' + max + '<span> min</span></div><div class="cap">longest trip</div></div></div>' +
-        '<div class="trip-rows">' + rows.map(function (r, i) {
-          var p = people[i];
-          return '<div class="trip-row"><span class="who" style="color:' + SLOT_INK[p[1]] + '">' + p[0] + '</span>' +
-            '<span class="mins num">' + r[0] + ' min</span><span class="via">' + legs(r[1]) +
-            '<span class="bar"><i style="width:' + Math.round(100 * r[0] / 36) + '%;background:' + SLOT_HEX[p[1]] + '"></i></span></span></div>';
-        }).join('') + '</div></div>';
-    }
-    return '<div class="home-mock" aria-hidden="true"><div class="mock-phone"><div class="mock-screen">' +
-      '<div class="mock-status"><span class="num">7:30</span><span class="mock-notch"></span><span class="mock-sig"></span></div>' +
-      '<div class="topbar"><span class="back">' + icon('back') + '</span><h1>Meetup spots</h1><span class="room-pill num">VRY CPE</span></div>' +
-      '<div class="content tight">' +
-        '<div class="mock-map">' +
-          '<i class="pin p0"></i><i class="pin p1"></i><i class="pin p2"></i>' +
-          '<i class="opt o1">1</i><i class="opt o2">2</i>' +
-        '</div>' +
-        '<p class="leaving-line">Leaving <b>Fri 7:30 PM</b> · ranked by the longest trip.</p>' +
-        card(1, 'R20', 32, [[32, ['L']], [24, ['Q']], [18, ['6', '4']]], true) +
-        card(2, 'A32', 36, [[36, ['L', 'A']], [21, ['F']], [27, ['6', 'E']]], false) +
-      '</div></div></div></div>';
+    return '<figure class="home-mock"><div class="mock-phone">' +
+      '<video class="mock-video" src="img/demo.mp4" poster="img/demo-poster.jpg" muted loop playsinline autoplay preload="metadata" ' +
+        'aria-label="Pintu in 20 seconds: friends add where they\'re coming from, Pintu picks the fair subway stop, everyone swipes, it\'s a match, and the plan is locked in"></video>' +
+      '</div><figcaption class="caption mock-cap">The whole night, decided in one link</figcaption></figure>';
+  }
+  function startHomeVideo() {
+    var v = $app.querySelector('.mock-video');
+    if (!v) return;
+    if (reducedMotion()) { v.removeAttribute('autoplay'); v.pause(); v.controls = true; return; }
+    var pr = v.play && v.play();
+    if (pr && pr.catch) pr.catch(function () { v.controls = true; });   // autoplay blocked: let them tap play
   }
   function heroStep(tone, ico, label) {
     return '<li><span class="tile ' + tone + ' sm">' + icon(ico) + '</span><span>' + esc(label) + '</span></li>';
