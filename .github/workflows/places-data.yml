@@ -13,6 +13,11 @@ name: Refresh places data
 
 on:
   workflow_dispatch:
+    inputs:
+      mirror_only:
+        description: "Only mirror + moderate the photos already in data/ (skip the rebuild steps)"
+        type: boolean
+        default: false
   schedule:
     - cron: "17 9 3 * *"   # monthly, 3rd of the month
   push:
@@ -23,6 +28,7 @@ on:
       - scripts/build_extras.py
       - scripts/build_fun.py
       - scripts/build_meta.py
+      - scripts/mirror_photos.py
       - .github/workflows/places-data.yml
 
 permissions:
@@ -49,17 +55,28 @@ jobs:
         with:
           node-version: "22"
       - name: Subway graph from the MTA GTFS feed
+        if: ${{ !inputs.mirror_only }}
         run: |
           curl -sSfL --retry 3 -o "$RUNNER_TEMP/gtfs_subway.zip" https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip
           unzip -qo "$RUNNER_TEMP/gtfs_subway.zip" -d "$RUNNER_TEMP/gtfs"
           python3 scripts/build_subway.py "$RUNNER_TEMP/gtfs" data/subway.json
       - name: Places from NYC health inspections
+        if: ${{ !inputs.mirror_only }}
         run: python3 scripts/build_places.py data/subway.json data/places
       - name: Hours, websites and photos
+        if: ${{ !inputs.mirror_only }}
         # Falls back to the extras committed at HEAD when Overpass is down.
         run: python3 scripts/build_extras.py data/places | tee extras-stats.json
       - name: Night out (bars, karaoke, games, shows)
+        if: ${{ !inputs.mirror_only }}
         run: python3 scripts/build_fun.py data/subway.json data/fun | tee fun-stats.json
+      - name: Mirror + moderate photos (NudeNet) into img/p
+        # Downloads each new photo once, drops NSFW / junk, stores 480px WebP
+        # thumbnails and rewrites field 10 of the data to img/p/<hash>.webp.
+        # Fails (nothing rewritten) if > 40% of downloads fail or the model is missing.
+        run: |
+          pip install pillow==12.3.0 numpy nudenet==3.4.2
+          python3 scripts/mirror_photos.py data img/p | tee photo-stats.json
       - name: Data date and counts (data/meta.json)
         run: python3 scripts/build_meta.py data
       - name: Tests
@@ -68,9 +85,9 @@ jobs:
         run: |
           git config user.name "pintu-data-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/subway.json data/places data/fun data/meta.json data/chains.json
+          git add data/subway.json data/places data/fun data/meta.json data/chains.json img/p data/photo-manifest.json
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
-          git commit -m "Refresh places data: $(cat extras-stats.json) $(cat fun-stats.json)"
+          git commit -m "Refresh places data: $(cat extras-stats.json 2>/dev/null) $(cat fun-stats.json 2>/dev/null) photos: $(cat photo-stats.json)"
           # Code may have been pushed while this ran; data files are only written here.
           git pull --rebase origin main
           git push

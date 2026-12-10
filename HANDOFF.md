@@ -78,6 +78,12 @@
 
 council 提出但**未做**：首页精简（等设计图拍板）；建房按 IP 限流（Vercel 函数/Turnstile）；照片缩略图转存+审核；账本 compare-and-set；坐标精度降到 ~100 m；90 天清理房间的 pg_cron；Supabase Pro / Vercel Pro（用户暂不升级；Vercel Hobby 条款是非商业用途）；比赛侧：真实用户牵引测试（5–10 个 NYU 群发链接，统计第二人加入率 / match 率 / 两周复用）、商业模式页、PH 素材。
 
+### 3b. 照片转存 + 审核（分支 photo-mirror，未合并/未跑）
+- `scripts/mirror_photos.py`：月度任务里下载每张照片一次 → NudeNet 3.4.2（CPU、免费、阈值 0.30）审核 → 480px WebP 存 `img/p/<sha1(url)[:16]>.webp`，数据第 10 列改成 `img/p/...`，清单 `data/photo-manifest.json`。模型装不上就失败，不会跳过审核；下载失败 >40% 退出且不改数据。
+- 只跑转存：Actions → Refresh places data → Run workflow → `mirror_only: true`。
+- 合并后要做：跑一次 mirror_only → 把 Privacy 页 Place photos 一段改成「我们每月下载并审核一次，由 Pintu 自己提供」→ 评估是否把 CSP `img-src` 的 `https:` 收紧（地图底图和 Google 照片还需要）。
+- 注意：`scripts/__pycache__` 里有被提交的 .pyc（历史遗留），别再往里加。
+
 ## 4. 还没做完 / 等用户的（按顺序）
 
 ### A. 数据库权限锁定 —— ✅ 2026-12-09 已完成

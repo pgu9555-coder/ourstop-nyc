@@ -105,6 +105,30 @@ Photos come, first found wins, from the OpenStreetMap place's `image` /
 `wikimedia_commons` tag, its Wikidata image, then the place's own website
 (share image and large images). Logos, menus and flat graphics are dropped.
 
+### Photo mirroring and moderation
+
+`scripts/mirror_photos.py` runs in the monthly job after `build_fun.py`. Cards
+never hotlink restaurant sites: each unique photo URL is downloaded once
+(10 s timeout, 8 MB cap), rejected if it is not an image, animated or under
+300 px wide, screened with the open-source **NudeNet 3.4.2** detector (ONNX,
+CPU, MIT; the model ships inside the pip package, no API or cost), resized to
+at most 480x480 and saved as WebP q72 at `img/p/<sha1(url)[:16]>.webp`. Photos
+with an *exposed* genital / anus / buttocks / female-breast detection scoring
+>= 0.30 (deliberately low) are dropped and logged; the gambling-spam URL rule
+from `build_extras.py` also applies. If the model cannot load, the script
+fails rather than skipping moderation. `data/photo-manifest.json` maps
+url -> `{file, w, h, mirrored_at, nsfw}` so later runs only handle new URLs
+(rejected photos are re-checked after 90 days); unreferenced thumbnails are
+pruned. Field 10 of every row becomes `img/p/<file>.webp`, or `''` when the
+photo failed or was rejected (the card shows its drawing). If more than 40% of
+new downloads fail, it exits non-zero and rewrites nothing. Expect roughly
+3,000 photos x ~25 KB = ~75 MB in the repo.
+
+To mirror only (no rebuild): Actions -> Refresh places data -> Run workflow ->
+`mirror_only: true`. Locally: `pip install pillow nudenet==3.4.2` then
+`python3 scripts/mirror_photos.py data img/p`; self-test:
+`python3 -I scripts/test_mirror_photos.py`.
+
 The subway graph and the per-station counts change rarely and are rebuilt by hand:
 
 ```bash
