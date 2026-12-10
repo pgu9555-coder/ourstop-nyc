@@ -33,7 +33,7 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_extras import NYC_BBOX, UA, BOOKING, clean_url, haversine_m, log, norm_key, site_info, \
-    clean_row, SPAM_SITES, OverpassDown, overpass_query, take_flags, warn  # noqa: E402
+    clean_row, SPAM_SITES, OverpassDown, overpass_query, previous_count, refuse_if_shrunk, take_flags, warn  # noqa: E402
 from build_places import title  # noqa: E402
 
 RADIUS_M = 800          # a little farther than food: people walk further for a night out
@@ -230,7 +230,7 @@ def main(argv):
     grid = defaultdict(list)
     for p in places:
         grid[(int(p[5] * 100), int(p[6] * 100))].append(p)
-    os.makedirs(out_dir, exist_ok=True)
+    outputs = {}
     for sid, _name, lat, lon in stations:
         gi, gj = int(lat * 100), int(lon * 100)
         near = []
@@ -246,6 +246,13 @@ def main(argv):
             if per[p[2]] < PER_TYPE:
                 per[p[2]] += 1
                 kept.append(p)
+        outputs[sid] = kept
+    # Shrink guard (before anything is written): unique places in the station
+    # files vs the previous run.
+    refuse_if_shrunk("night-out places", len({p[0] for near in outputs.values() for p in near}),
+                     previous_count(out_dir, "fun"))
+    os.makedirs(out_dir, exist_ok=True)
+    for sid, kept in outputs.items():
         with open(os.path.join(out_dir, f"{sid}.json"), "w", encoding="utf-8") as f:
             json.dump({"s": sid, "p": kept}, f, separators=(",", ":"), ensure_ascii=False)
     print(json.dumps({"fun": len(places), "photo": sum(1 for p in places if p[10]),

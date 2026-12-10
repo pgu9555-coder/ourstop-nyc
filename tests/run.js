@@ -723,6 +723,26 @@ test('photo allowlist: existing data/places + data/fun photos mostly pass (print
   assert(o.would_drop / o.photos_before < 0.05, 'more than 5% of photos fail the host rule: ' + JSON.stringify(o.dropped_hosts));
 });
 
+test('data-shrink guard: previous_count matches meta.json; < 70% is refused, >= 70% passes', () => {
+  if (!hasPython) return console.log('     (python3 not found, skipped)');
+  const code = `
+import sys, json
+sys.path.insert(0, ${JSON.stringify(path.join(__dirname, '../scripts'))})
+import build_extras as b
+d = ${JSON.stringify(path.join(__dirname, '../data'))}
+meta = json.load(open(d + '/meta.json'))
+assert b.previous_count(d + '/places', 'places') == meta['places'], 'previous_count != meta.places'
+b.refuse_if_shrunk('places', 7, 10)
+try:
+    b.refuse_if_shrunk('places', 6, 10); sys.exit('guard did not fire')
+except SystemExit as e:
+    assert 'Refusing to write' in str(e), e
+b.refuse_if_shrunk('places', 0, 0)
+print('ok')`;
+  const r = require('child_process').spawnSync('python3', ['-I', '-c', code], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+});
+
 // --- CloudStore live-sync fallback ------------------------------------------------
 function fakeCloud(opts) {
   const fs = require('fs'), vm = require('vm');

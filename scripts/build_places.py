@@ -35,6 +35,9 @@ import urllib.parse
 import urllib.request
 from collections import defaultdict
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from build_extras import previous_count, refuse_if_shrunk  # noqa: E402
+
 DATASET = "https://data.cityofnewyork.us/resource/43nn-pn8j.json"
 RADIUS_M = 600
 PER_GROUP = 20          # nearest places kept per stop for each food group
@@ -303,14 +306,11 @@ def main(argv):
         sys.exit(f"Only {len(places)} places came back; the dataset or query probably changed. Not writing output.")
     clean_names(places)
 
-    write_chains(places, chains_path(out_dir))
-
     grid = defaultdict(list)
     for p in places:
         grid[(int(p[5] * 100), int(p[6] * 100))].append(p)
-    os.makedirs(out_dir, exist_ok=True)
     today = datetime.date.today().isoformat()
-    sizes = []
+    outputs = {}
     for sid, _name, lat, lon in stations:
         gi, gj = int(lat * 100), int(lon * 100)
         near = []
@@ -329,7 +329,17 @@ def main(argv):
             if per.get(g, 0) < (PER_GROUP if g != "other" else PER_GROUP // 2):
                 per[g] = per.get(g, 0) + 1
                 kept.append(p)
-        near = kept
+        outputs[sid] = kept
+
+    # Shrink guard: compare like with like (unique places that end up in the
+    # station files) with the previous run, before anything is written.
+    new_unique = len({p[0] for near in outputs.values() for p in near})
+    refuse_if_shrunk("places", new_unique, previous_count(out_dir, "places"))
+
+    write_chains(places, chains_path(out_dir))
+    os.makedirs(out_dir, exist_ok=True)
+    sizes = []
+    for sid, near in outputs.items():
         path = os.path.join(out_dir, f"{sid}.json")
         with open(path, "w", encoding="utf-8") as f:
             json.dump({"s": sid, "g": today, "p": near}, f, separators=(",", ":"), ensure_ascii=False)

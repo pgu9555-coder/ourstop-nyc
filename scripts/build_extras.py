@@ -191,6 +191,37 @@ def clean_row(r, spam_sites=()):
     return ""
 
 
+SHRINK_MIN_RATIO = 0.7   # refuse to write when the new run has < 70% of the previous run's places
+
+
+def previous_count(out_dir, meta_key):
+    """Unique place ids in the existing station files of out_dir (the previous run);
+    falls back to data/meta.json[meta_key]; 0 when there is nothing to compare with."""
+    ids = set()
+    for f in glob.glob(os.path.join(out_dir, "*.json")):
+        try:
+            with open(f, encoding="utf-8") as fh:
+                ids.update(r[0] for r in json.load(fh).get("p", []))
+        except (OSError, ValueError, AttributeError, IndexError):
+            pass
+    if ids:
+        return len(ids)
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(out_dir)), "meta.json"), encoding="utf-8") as fh:
+            return int(json.load(fh).get(meta_key) or 0)
+    except (OSError, ValueError, TypeError):
+        return 0
+
+
+def refuse_if_shrunk(label, new_count, prev_count, ratio=SHRINK_MIN_RATIO):
+    """Exit (without writing anything) when the new data is far smaller than the last run's."""
+    if prev_count and new_count < ratio * prev_count:
+        sys.exit(f"Refusing to write: only {new_count} {label} this run vs {prev_count} last time "
+                 f"({new_count / prev_count:.0%}, minimum {ratio:.0%}). The source data or the query is probably "
+                 f"broken. Previous files are untouched; if the drop is real, delete data/meta.json and the old "
+                 f"files, or lower SHRINK_MIN_RATIO, and run again.")
+
+
 STOP = {"the", "and", "restaurant", "restaurants", "nyc", "ny", "new", "york", "inc", "llc", "corp", "cafe", "bar",
         "grill", "kitchen", "of", "at", "co", "company", "house", "shop"}
 # Words too common to identify a place on their own ("Pizza" vs "Joe's Pizza").
