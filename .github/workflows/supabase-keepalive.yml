@@ -17,13 +17,15 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Read one row through the public API
+      - name: Run a real database query through the public API
         run: |
           set -euo pipefail
           URL=$(grep -o "https://[a-z0-9]*\.supabase\.co" js/config.js | head -1)
           KEY=$(grep -o "eyJ[A-Za-z0-9._-]*" js/config.js | head -1)
-          code=$(curl -sS -o /tmp/out.json -w '%{http_code}' --max-time 30 \
-            "$URL/rest/v1/meet_rooms?select=code&limit=1" -H "apikey: $KEY" -H "Authorization: Bearer $KEY")
+          # Tables are locked (anon gets 42501), so call the get_room RPC with a code
+          # that can't exist: it runs a real SELECT and returns null.
+          code=$(curl -sS -o /tmp/out.json -w '%{http_code}' --max-time 30 -X POST \
+            "$URL/rest/v1/rpc/get_room" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
+            -H "Content-Type: application/json" -d '{"p_code":"ZZZZZZ"}')
           echo "HTTP $code"; head -c 200 /tmp/out.json; echo
-          # A paused project doesn't answer at all; fail loudly so the run shows red.
-          [ "$code" = "200" ] || [ "$code" = "401" ] || [ "$code" = "403" ]
+          [ "$code" = "200" ]
