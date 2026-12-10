@@ -163,7 +163,7 @@ commit;
 
 002a 末尾有一段注释掉的 `cron.schedule`，每天删除 90 天没动过（`updated_at` 没变）的房间。默认不开，因为项目里不一定启用了 pg_cron。要开：**Database → Extensions** 搜 `pg_cron` → Enable；然后把那段（去掉行首的 `-- `）单独粘到 SQL Editor 里运行。查看：`select * from cron.job;`，停用：`select cron.unschedule('pintu-delete-stale-rooms');`。
 
-## 已知限制
+## 已知限制（房间码长度见 migration 003：新房间 9 位）
 
 - 房间码仍是 6 位（约 8.9 亿种组合），函数没有按人限流（RPC 拿不到对方 IP），理论上可以被大量猜测。建房只有一个全站每分钟 120 个的上限；被人刷满时，所有人在那一分钟内都建不了新房间。如要更稳，可以以后改成 8 位码或加 Edge Function 限流。
 - 任何人都能猜一个频道名去听 `changed` 信号，但信号里没有数据，只能知道「这个房间有变化」。

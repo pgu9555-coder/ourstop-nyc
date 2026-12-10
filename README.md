@@ -171,7 +171,7 @@ node tests/run.js
    `supabase/LOCKDOWN_STEPS.md`.
 3. Put the Project URL and anon public key in `js/config.js`.
 
-Rooms work like a shared link: anyone with the room code (9 characters; rooms made before migration 003 use 6) can read and
+Rooms work like a shared link: anyone with the room code (9 characters; rooms made before migration 003 use 6; see supabase/MIGRATION_003.md) can read and
 edit that room, without signing in. Once 002b has run, the tables are not
 readable with the public key; the app goes through database functions that
 need the room code, and live sync is an empty "changed" broadcast on
