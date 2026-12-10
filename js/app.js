@@ -358,14 +358,15 @@
       fact('No accounts', 'and no tracking') +
       '</ul>';
   }
-  // A 25-second silent loop of the real demo (starting points -> fair stop ->
+  // A 30-second silent promo loop of the real demo (starting points -> fair stop ->
   // swipe -> match -> Go here), recorded from #/demo. Same phone frame on wide
   // screens and, smaller, under the hero on phones. Reduced motion: poster only.
   function homeMockHTML() {
+    // The promo film draws its own phone and headlines, so the page adds no frame around it.
     return '<figure class="home-mock"><div class="mock-phone">' +
       '<video class="mock-video" src="img/demo.mp4" poster="img/demo-poster.jpg" muted loop playsinline autoplay preload="metadata" ' +
-        'aria-label="OurStop in 25 seconds: friends add where they\'re coming from, OurStop picks the fair subway stop, everyone swipes, it\'s a match, and the plan is locked in"></video>' +
-      '</div><figcaption class="caption mock-cap">The whole night, decided in one link</figcaption></figure>';
+        'aria-label="OurStop in 30 seconds: friends add where they\'re coming from, OurStop picks the fair subway stop, everyone swipes, it\'s a match, and the plan is locked in"></video>' +
+      '</div></figure>';
   }
   function startHomeVideo() {
     var v = $app.querySelector('.mock-video');
