@@ -1,4 +1,4 @@
-# Pintu NYC — v1 screen mockups
+# OurStop — v1 screen mockups
 
 Approved design. Each file is one 390px-wide phone screen (open in a browser to view).
 Static markup with inline styles; the live app should match these visually.

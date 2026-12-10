@@ -1,11 +1,11 @@
-# Pintu NYC
+# OurStop
 
-![Pintu NYC: the fair place to meet in New York](img/share.png)
+![OurStop: the fair place to meet in New York](img/share.png)
 
 **Live:** https://pintu-nyc.vercel.app
 
-Pintu NYC finds the fair place to meet in New York. Everyone in the group adds
-where they're coming from, and Pintu uses real MTA subway schedules to find the
+OurStop finds the fair place to meet in New York. Everyone in the group adds
+where they're coming from, and OurStop uses real MTA subway schedules to find the
 stop where nobody's trip is too long. Then the group swipes on restaurants and
 things to do near that stop. When everyone likes the same place, it's a match.
 Afterwards a trip ledger splits the bill, with NYC sales tax, tip and Venmo
@@ -151,7 +151,7 @@ python3 scripts/build_venues.py data/subway.json data/venues.json
   place's own website and belong to their owners.
 - **Subway schedules:** MTA GTFS static feed, under the MTA's developer terms.
 
-Pintu is not affiliated with the MTA, the City of New York, OpenStreetMap,
+OurStop is not affiliated with the MTA, the City of New York, OpenStreetMap,
 OpenTable, Resy or Venmo.
 
 ## Privacy
