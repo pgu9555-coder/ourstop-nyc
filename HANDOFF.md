@@ -1,7 +1,7 @@
 # OurStop（原 Pintu NYC）交接说明（给接手的 Claude）
 
 > 2026-12-10: GitHub 仓库已改名为 pgu9555-coder/ourstop-nyc 并公开；旧地址自动跳转。
-> 2026-12-10 产品名由 Pintu 改名为 **OurStop**（仅用户可见文案、图标、分享图）。内部键保持旧前缀：localStorage `pintu_*`、`window.Pintu*`、Supabase 表/函数、Vercel 项目与域名 pintu-nyc.vercel.app、GitHub 仓库名都没改。
+> 2026-12-10 产品名由 Pintu 改名为 **OurStop**（仅用户可见文案、图标、分享图）。内部键保持旧前缀：localStorage `pintu_*`、`window.Pintu*`、Supabase 表/函数、Vercel 项目与域名 pintu-nyc.vercel.app都没改（GitHub 仓库后来已改名，见上一行）。
 
 > 最后更新 2026-12-10：照片已转存到本站并经 NudeNet 审核（2,018 张，见 §3b）；首页精简上线；council 第三轮修复上线（见 §3a）；数据库锁定 + migration 003 已上线；Supabase 每日保活（get_room）。先读完这份，再动代码。用户用中文沟通，回复请用中文，简短直接。
 
