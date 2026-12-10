@@ -229,7 +229,7 @@ test('every stop has a places file with sane rows', () => {
     if (!d.p.length) empty++;
     for (const r of d.p) {
       assert((r.length === 8 || r.length === 12) && r[1] && r[7] <= 600 && /^[ABC]?$/.test(r[4]), JSON.stringify(r));
-      if (r.length === 12) assert(r[10] === '' || /^https:\/\//.test(r[10]), 'photo must be https: ' + r[10]);
+      if (r.length === 12) assert(r[10] === '' || /^https:\/\//.test(r[10]) || /^img\/p\/[0-9a-f]{16}\.webp$/.test(r[10]), 'photo must be https or img/p/<hex16>.webp: ' + r[10]);
     }
   }
   assert(empty < data.stations.length / 4, empty + ' stops have no places');
@@ -759,6 +759,37 @@ test('sw.js precaches every same-origin file index.html loads', () => {
   for (const f of shell) if (f !== './') assert(fs.existsSync(path.join(__dirname, '..', f)), 'SHELL file missing: ' + f);
 });
 
+// --- mirrored photos (scripts/mirror_photos.py) -------------------------------------
+test('photo fields: img/p/<16 hex>.webp with an existing file, or https (until mirrored)', () => {
+  const fs = require('fs');
+  let local = 0, remote = 0;
+  for (const dir of ['places', 'fun']) {
+    for (const f of fs.readdirSync(path.join(__dirname, '../data', dir))) {
+      for (const r of JSON.parse(fs.readFileSync(path.join(__dirname, '../data', dir, f), 'utf8')).p) {
+        const u = r[10];
+        if (!u) continue;
+        if (/^https:\/\//.test(u)) { remote++; continue; }
+        assert(/^img\/p\/[0-9a-f]{16}\.webp$/.test(u), 'bad photo field ' + u);
+        assert(fs.existsSync(path.join(__dirname, '..', u)), 'missing mirrored file ' + u);
+        local++;
+      }
+    }
+  }
+  console.log(`     photos: ${local} mirrored, ${remote} still remote`);
+});
+test('PintuPlaces.safeImg allows own img/p paths and https only', () => {
+  const P = (() => { const vm = require('vm'), fs = require('fs'); const ctx = { window: { PintuSubway: {}, URL } }; ctx.window.window = ctx.window; vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/places.js'), 'utf8'), ctx.window); return ctx.window.PintuPlaces; })();
+  assert.strictEqual(P.safeImg('img/p/0123456789abcdef.webp'), 'img/p/0123456789abcdef.webp');
+  assert.strictEqual(P.safeImg('https://a.com/x.jpg'), 'https://a.com/x.jpg');
+  for (const bad of ['http://a.com/x.jpg', 'img/p/../x.webp', 'img/p/xyz.webp', '//evil.com/a.jpg', 'javascript:1', '/img/p/0123456789abcdef.webp', '']) assert.strictEqual(P.safeImg(bad), '', bad);
+});
+test('mirror_photos.py: url -> filename and end-to-end fixture self-test (stub or NudeNet)', () => {
+  const r = require('child_process').spawnSync('python3', ['-I', path.join(__dirname, '../scripts/test_mirror_photos.py')], { encoding: 'utf8', env: { ...process.env, MIRROR_TEST_STUB: '1' } });
+  if (r.error) return console.log('     (python3 not found, skipped)');
+  if (/(No module named 'PIL'|from PIL|PIL\/)/.test(r.stderr)) return console.log('     (Pillow not installed, skipped)');
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+});
+
 // --- photo host allowlist (scripts/build_extras.py photo_host_ok) --------------------
 const pyRun = (args) => require('child_process').spawnSync('python3', ['-I', path.join(__dirname, '../scripts/photo_report.py'), ...args], { encoding: 'utf8' });
 const hasPython = !(pyRun(['--selftest']).error);
@@ -773,7 +804,7 @@ test('photo allowlist: existing data/places + data/fun photos mostly pass (print
   assert.strictEqual(r.status, 0, r.stderr);
   const o = JSON.parse(r.stdout.trim().split('\n')[0]);
   console.log(`     photos ${o.photos_before} -> ${o.photos_after} (${o.would_drop} would be dropped; list: python3 -I scripts/photo_report.py --list)`);
-  assert(o.photos_before > 1000, 'expected photos in data');
+  assert(o.photos_before > 1000, 'expected photos in data');   // mirrored rows (img/p/) count as kept
   assert(o.would_drop / o.photos_before < 0.05, 'more than 5% of photos fail the host rule: ' + JSON.stringify(o.dropped_hosts));
 });
 

@@ -6,6 +6,7 @@
  *   old cache. The values below are the dev fallback for serving the repo.
  * - Shell and other same-origin files: stale-while-revalidate.
  * - data/places/*, data/fun/*: network-first, cached copy when offline.
+ * - img/p/* (mirrored place photos): left to the browser's HTTP cache.
  * - api/*, non-GET and cross-origin requests (tiles, Supabase, fonts, photos):
  *   never touched, never cached.
  * - When a new version activates over an old one, every open page gets
@@ -82,6 +83,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;           // tiles, Supabase, fonts, photos
   const path = url.pathname.startsWith(scopePath) ? url.pathname.slice(scopePath.length) : url.pathname;
   if (path.startsWith('api/')) return;                        // never cache the API
+  if (path.startsWith('img/p/')) return;                      // thumbnails: HTTP cache only, never the precache / shell cache
   if (path.startsWith('data/places/') || path.startsWith('data/fun/')) {
     event.respondWith(networkFirst(req));
     return;

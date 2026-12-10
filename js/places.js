@@ -79,7 +79,7 @@
       try {
         fun = ((await both[1].json()).p || []).map(function (r) {
           return { id: 'f' + r[0], name: r[1], kind: 'fun', cuisine: r[2], address: r[3], grade: '',
-            lat: r[5], lon: r[6], meters: r[7], src: 'nyc', hours: r[8] || '', website: safeUrl(r[9]), image: r[10] || '',
+            lat: r[5], lon: r[6], meters: r[7], src: 'nyc', hours: r[8] || '', website: safeUrl(r[9]), image: safeImg(r[10]),
             book: safeUrl(r[11]), group: FUN_LEAF[r[2]] || 'bar', adults: !!ADULTS_ONLY[r[2]] };
         });
       } catch (e) { fun = []; }
@@ -88,7 +88,7 @@
       return { id: 'n' + r[0], name: r[1], kind: 'restaurant', cuisine: r[2], address: r[3], grade: r[4],
         lat: r[5], lon: r[6], meters: r[7], src: 'nyc',
         // Added by build_extras.py from OpenStreetMap and the place's own website.
-        hours: r[8] || '', website: safeUrl(r[9]), image: r[10] || '', book: safeUrl(r[11]), group: groupOf(r[2], '', r[1]) };
+        hours: r[8] || '', website: safeUrl(r[9]), image: safeImg(r[10]), book: safeUrl(r[11]), group: groupOf(r[2], '', r[1]) };
     });
     // The city sometimes has two inspection records for one place; show it once.
     var seenName = {};
@@ -331,6 +331,12 @@
   function topGroup(leaf) { return PARENT[leaf] || leaf; }
 
   // Links from data (OSM tags, scraped sites) go into href, so only http(s) is allowed.
+  // Photos are our own mirrored copy (img/p/<16 hex>.webp, same origin) or, until
+  // a data build has mirrored them, an https URL.
+  function safeImg(u) {
+    u = String(u == null ? '' : u).trim();
+    return /^img\/p\/[0-9a-f]{16}\.webp$/.test(u) || /^https:\/\//i.test(u) ? u : '';
+  }
   function safeUrl(u) {
     u = String(u == null ? '' : u).trim();
     return /^https?:\/\//i.test(u) ? u : '';
@@ -374,7 +380,7 @@
     return '<span data-places-updated>' + (t ? ' ' + t : '') + '</span>';
   }
 
-  root.PintuPlaces = { geocode: geocode, venues: venues, googleMapsLink: googleMapsLink, safeUrl: safeUrl, KINDS: KINDS,
+  root.PintuPlaces = { geocode: geocode, venues: venues, googleMapsLink: googleMapsLink, safeUrl: safeUrl, safeImg: safeImg, KINDS: KINDS,
     GROUPS: GROUPS, SUB_LABEL: SUB_LABEL, NOT_MEALS: NOT_MEALS, GROUP_OF: GROUP_OF, groupOf: groupOf, nameGroup: nameGroup, topGroup: topGroup,
     cuisineLabel: cuisineLabel, isBookingUrl: isBookingUrl, dedupeVenues: dedupeVenues, isRetail: isRetail,
     dataUpdatedHTML: dataUpdatedHTML, chainKey: chainKey, orderVenues: orderVenues };
