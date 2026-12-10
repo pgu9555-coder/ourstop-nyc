@@ -303,7 +303,7 @@
   function renderHome() {
     document.title = 'OurStop — the fair place to meet in NYC';
     show('<main class="screen has-tabs"><div class="content home">' +
-      '<div class="home-top">' +
+      '<div class="home-top"><div class="home-left">' +
       '<section class="hero" aria-labelledby="heroTitle">' +
         '<p class="wordmark">OurStop</p>' +
         '<h1 id="heroTitle" class="hero-title">The fair place to meet in NYC</h1>' +
@@ -317,8 +317,6 @@
           heroStep('blue', 'route', 'Fair stop') + heroStep('coral', 'food', 'Pick a spot') + heroStep('pink', 'dollar', 'Split the bill') +
         '</ol>' +
       '</section>' +
-      homeMockHTML() +
-      '</div>' +
       '<form class="panel join-card" id="joinForm" aria-labelledby="joinTitle">' +
         '<div class="head"><span class="tile gold">' + icon('ticket') + '</span>' +
           '<div><h2 class="heading-sm" id="joinTitle">Got a link or code from a friend?</h2>' +
@@ -330,6 +328,7 @@
         '</div>' +
       '</form>' +
       '<p class="home-tools-note caption">Splitting a trip without meeting up, or deciding who pays? <a href="#/trips">Tools in Trips' + icon('arrow', 'sm') + '</a></p>' +
+      '</div>' + homeMockHTML() + '</div>' +
       '<div class="home-foot"><nav class="legal" aria-label="OurStop pages">' +
         '<a href="#/privacy">Privacy</a><a href="#/terms">Terms</a><a href="#/contact">Contact</a>' +
       '</nav>' + footerHTML() + '</div>' +
@@ -359,13 +358,13 @@
       fact('No accounts', 'and no tracking') +
       '</ul>';
   }
-  // A 20-second silent loop of the real demo (starting points -> fair stop ->
+  // A 25-second silent loop of the real demo (starting points -> fair stop ->
   // swipe -> match -> Go here), recorded from #/demo. Same phone frame on wide
   // screens and, smaller, under the hero on phones. Reduced motion: poster only.
   function homeMockHTML() {
     return '<figure class="home-mock"><div class="mock-phone">' +
       '<video class="mock-video" src="img/demo.mp4" poster="img/demo-poster.jpg" muted loop playsinline autoplay preload="metadata" ' +
-        'aria-label="OurStop in 20 seconds: friends add where they\'re coming from, OurStop picks the fair subway stop, everyone swipes, it\'s a match, and the plan is locked in"></video>' +
+        'aria-label="OurStop in 25 seconds: friends add where they\'re coming from, OurStop picks the fair subway stop, everyone swipes, it\'s a match, and the plan is locked in"></video>' +
       '</div><figcaption class="caption mock-cap">The whole night, decided in one link</figcaption></figure>';
   }
   function startHomeVideo() {
