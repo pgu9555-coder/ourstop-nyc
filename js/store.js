@@ -1,4 +1,4 @@
-/* Pintu NYC — data store.
+/* OurStop — data store.
  *
  * Cloud mode (Supabase, realtime across devices) when js/config.js has a
  * URL and anon key; otherwise local mode (localStorage, synced live across
@@ -280,12 +280,12 @@
    * Accepts v1 (a bare array of trips) and v2 ({app, version:2, trips, me:{CODE: personId}, name}).
    * `current` is the trips list now; `knownMe(code)` says whether this browser already knows who
    * you are in that room (those are never overwritten). Pure: returns what to write, or throws
-   * when the file isn't a Pintu backup.
+   * when the file isn't an OurStop backup.
    * -> {trips, added, me: {CODE: id to set}, name: string|null}
    */
   function parseBackup(data, current, knownMe) {
     var incoming = Array.isArray(data) ? data : (data && data.trips);
-    if (!Array.isArray(incoming)) throw new Error('not a Pintu backup');
+    if (!Array.isArray(incoming)) throw new Error('not an OurStop backup');
     var CODE = /^[A-Z0-9]{6,10}$/, byCode = {}, added = 0;
     (current || []).forEach(function (t) { if (t && t.code) byCode[t.code] = t; });
     incoming.forEach(function (t) {

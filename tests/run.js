@@ -633,7 +633,7 @@ test('parseBackup: v1 array and v2 object, merging by lastOpened', () => {
   assert.strictEqual(v2.trips[0].name, 'Old', 'an older copy does not overwrite');
   same(v2.me, { AAAAAA: 'id-a' }, 'known rooms and junk ids skipped');
   assert.strictEqual(v2.name, 'Ana');
-  for (const junk of [null, 42, {}, { trips: 'x' }, 'text']) assert.throws(() => S.parseBackup(junk, []), /not a Pintu backup/);
+  for (const junk of [null, 42, {}, { trips: 'x' }, 'text']) assert.throws(() => S.parseBackup(junk, []), /not an OurStop backup/);
 });
 
 // --- api/photo.js guards -------------------------------------------------------

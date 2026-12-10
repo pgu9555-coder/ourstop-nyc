@@ -1,4 +1,4 @@
-/* Pintu NYC — trip ledger splitting. Pure functions, all money in integer cents.
+/* OurStop — trip ledger splitting. Pure functions, all money in integer cents.
  * Tip is applied to the pre-tax subtotal (US custom).
  */
 (function (root) {
@@ -50,7 +50,7 @@
     if (!user) return null;
     return 'https://venmo.com/' + encodeURIComponent(user) +
       '?txn=pay&amount=' + (cents / 100).toFixed(2) +
-      '&note=' + encodeURIComponent(note || 'Pintu');
+      '&note=' + encodeURIComponent(note || 'OurStop');
   }
 
   /**

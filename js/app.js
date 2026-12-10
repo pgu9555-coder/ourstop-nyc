@@ -1,4 +1,4 @@
-/* Pintu NYC — app UI.
+/* OurStop — app UI.
  * Hash routes (one screen each, see design/v1):
  *   #/                 Home                 #/meet            Create or join a meetup room
  *   #/r/CODE           Where everyone starts #/r/CODE/spots  Meetup spots (ranked stops)
@@ -301,13 +301,13 @@
 
   // ------------------------------------------------------------ home
   function renderHome() {
-    document.title = 'Pintu — the fair place to meet in NYC';
+    document.title = 'OurStop — the fair place to meet in NYC';
     show('<main class="screen has-tabs"><div class="content home">' +
       '<div class="home-top">' +
       '<section class="hero" aria-labelledby="heroTitle">' +
-        '<p class="wordmark">Pintu</p>' +
+        '<p class="wordmark">OurStop</p>' +
         '<h1 id="heroTitle" class="hero-title">The fair place to meet in NYC</h1>' +
-        '<p class="hero-sub">Drop where everyone\'s coming from. Pintu finds the subway stop where nobody\'s trip is long, then helps you pick a spot and split the bill.</p>' +
+        '<p class="hero-sub">Drop where everyone\'s coming from. OurStop finds the subway stop where nobody\'s trip is long, then helps you pick a spot and split the bill.</p>' +
         '<div class="hero-actions">' +
           '<a class="btn btn-primary hero-cta" href="#/meet">Start a meetup' + icon('arrow', 'sm') + '</a>' +
           '<a class="demo-link" href="#/demo">Try a demo — no friends needed</a>' +
@@ -330,7 +330,7 @@
         '</div>' +
       '</form>' +
       '<p class="home-tools-note caption">Splitting a trip without meeting up, or deciding who pays? <a href="#/trips">Tools in Trips' + icon('arrow', 'sm') + '</a></p>' +
-      '<div class="home-foot"><nav class="legal" aria-label="Pintu pages">' +
+      '<div class="home-foot"><nav class="legal" aria-label="OurStop pages">' +
         '<a href="#/privacy">Privacy</a><a href="#/terms">Terms</a><a href="#/contact">Contact</a>' +
       '</nav>' + footerHTML() + '</div>' +
       '</div>' + tabbar('home') + '</main>');
@@ -365,7 +365,7 @@
   function homeMockHTML() {
     return '<figure class="home-mock"><div class="mock-phone">' +
       '<video class="mock-video" src="img/demo.mp4" poster="img/demo-poster.jpg" muted loop playsinline autoplay preload="metadata" ' +
-        'aria-label="Pintu in 20 seconds: friends add where they\'re coming from, Pintu picks the fair subway stop, everyone swipes, it\'s a match, and the plan is locked in"></video>' +
+        'aria-label="OurStop in 20 seconds: friends add where they\'re coming from, OurStop picks the fair subway stop, everyone swipes, it\'s a match, and the plan is locked in"></video>' +
       '</div><figcaption class="caption mock-cap">The whole night, decided in one link</figcaption></figure>';
   }
   function startHomeVideo() {
@@ -397,7 +397,7 @@
   // Plain text pages. Static copy only; nothing here reads or sends room data.
   var LAST_UPDATED = 'November 30, 2026';
   function infoScreen(title, body) {
-    document.title = title + ' · Pintu';
+    document.title = title + ' · OurStop';
     show('<main class="screen">' + topbar(title, '#/') +
       '<div class="content info-page">' + body + '</div></main>');
   }
@@ -416,22 +416,22 @@
   function renderPrivacy() {
     infoScreen('Privacy', updatedLine() +
       infoCard('The short version',
-        '<p>Pintu has no accounts and no sign-in. It keeps what a group types into a meetup or ledger room, so the room works for everyone in it. Anyone with the room code can open that room.</p>') +
+        '<p>OurStop has no accounts and no sign-in. It keeps what a group types into a meetup or ledger room, so the room works for everyone in it. Anyone with the room code can open that room.</p>') +
       infoCard('Who runs this',
-        '<p>Pintu NYC is an independent student project based in New York; contact: the address on the <a href="#/contact">Contact page</a>.</p>') +
+        '<p>OurStop is an independent student project based in New York; contact: the address on the <a href="#/contact">Contact page</a>.</p>') +
       infoCard('What a room stores',
         '<p>A room holds only what the group adds while planning:</p>' +
         infoList([
           'The room name, such as a trip name or "Mia\'s meetup".',
           'Each person\'s name, as typed (usually a first name).',
-          'Starting points: the address or station label. From Locate, Pintu keeps coordinates rounded to about 1 metre, plus the nearest subway station\'s name.',
+          'Starting points: the address or station label. From Locate, OurStop keeps coordinates rounded to about 1 metre, plus the nearest subway station\'s name.',
           'An optional Venmo handle for each person.',
           'The meetup time and the chosen meeting stop.',
           'Food votes, with each place\'s name, cuisine, hours and website as they were when voted on.',
           'Ledger expenses: title, amount, who paid, who shares it, tax and tip settings, and which payments are marked paid.',
         ]) +
         '<p>With real-time sharing on, rooms are stored in a Supabase database hosted in the US. Anyone with a room code can read and change that room. Without the code, a room can\'t be read. Treat a room as something you share, not a private place.</p>' +
-        '<p>If this copy of Pintu runs in local mode, rooms exist only in this browser. Other phones can\'t see them, and clearing this site\'s data deletes them.</p>') +
+        '<p>If this copy of OurStop runs in local mode, rooms exist only in this browser. Other phones can\'t see them, and clearing this site\'s data deletes them.</p>') +
       infoCard('What stays on your phone',
         '<p>These are saved in your browser\'s local storage and never leave the phone:</p>' +
         infoList([
@@ -442,29 +442,29 @@
         ]) +
         '<p>Backup &amp; restore writes My trips to a file only when you download it.</p>') +
       infoCard('Your location',
-        '<p>Pintu reads your location only when you tap Locate, and only once. It never tracks where you are or keeps a history. The position is saved as that person\'s starting point, so people in the room can see it on the map.</p>') +
-      infoCard('Services Pintu contacts',
+        '<p>OurStop reads your location only when you tap Locate, and only once. It never tracks where you are or keeps a history. The position is saved as that person\'s starting point, so people in the room can see it on the map.</p>') +
+      infoCard('Services OurStop contacts',
         infoList([
           '<b>Address search:</b> the text you type goes to OpenStreetMap\'s Nominatim search service.',
-          '<b>Nearby places:</b> come from NYC health inspection data, with hours and websites from OpenStreetMap, built into Pintu, so nothing is sent. Only if that is missing for a stop does Pintu ask OpenStreetMap\'s Overpass service, sending the stop\'s location, not yours.',
+          '<b>Nearby places:</b> come from NYC health inspection data, with hours and websites from OpenStreetMap, built into OurStop, so nothing is sent. Only if that is missing for a stop does OurStop ask OpenStreetMap\'s Overpass service, sending the stop\'s location, not yours.',
           '<b>Map tiles:</b> from OpenStreetMap\'s tile servers, or Esri\'s if OpenStreetMap can\'t be reached. They see which map area you view.',
           '<b>Font:</b> IBM Plex Sans, from Google Fonts.',
           (googlePhotosOn()
-            ? '<b>Place photos:</b> most cards show a photo the restaurant published on its own website (or on OpenStreetMap / Wikimedia). Pintu copies it once a month, checks it with an automatic content filter, and serves a small copy from this site, so your phone never contacts the restaurant\'s website. Some other cards show a photo from Google Maps, looked up by Pintu\'s server from the place\'s name and location (nothing about you is sent); your phone loads that picture from Google, which can see your IP address.'
-            : '<b>Place photos:</b> cards show a photo the restaurant published on its own website (or on OpenStreetMap / Wikimedia). Pintu copies it once a month, checks it with an automatic content filter, and serves a small copy from this site, so your phone never contacts the restaurant\'s website. Places without a photo show a drawing instead.'),
+            ? '<b>Place photos:</b> most cards show a photo the restaurant published on its own website (or on OpenStreetMap / Wikimedia). OurStop copies it once a month, checks it with an automatic content filter, and serves a small copy from this site, so your phone never contacts the restaurant\'s website. Some other cards show a photo from Google Maps, looked up by OurStop\'s server from the place\'s name and location (nothing about you is sent); your phone loads that picture from Google, which can see your IP address.'
+            : '<b>Place photos:</b> cards show a photo the restaurant published on its own website (or on OpenStreetMap / Wikimedia). OurStop copies it once a month, checks it with an automatic content filter, and serves a small copy from this site, so your phone never contacts the restaurant\'s website. Places without a photo show a drawing instead.'),
           '<b>Links:</b> booking sites, restaurant websites, Google Maps and Venmo open only when you tap them. Venmo links include the room name as the payment note. Those sites have their own privacy policies.',
         ])) +
       infoCard('Ads, analytics and cookies',
-        '<p>Pintu has no ads, no analytics and no tracking scripts, and it sets no cookies. Like any website, your hosting provider may keep standard server logs, such as IP addresses.</p>') +
+        '<p>OurStop has no ads, no analytics and no tracking scripts, and it sets no cookies. Like any website, your hosting provider may keep standard server logs, such as IP addresses.</p>') +
       infoCard('Deleting your data',
         infoList([
           '<b>A person:</b> tap × next to their name. Their starting point and food votes go with them.',
           '<b>An expense:</b> open it and tap Delete.',
-          '<b>My trips:</b> Pintu has no button to clear this list yet. Clearing this site\'s data in your browser settings removes My trips, your name and everything else saved on this phone.',
+          '<b>My trips:</b> OurStop has no button to clear this list yet. Clearing this site\'s data in your browser settings removes My trips, your name and everything else saved on this phone.',
           '<b>A whole room:</b> there is no button to delete a room yet. To empty one, remove its people and expenses; that removes their starting points, votes and ledger entries.',
         ])) +
       infoCard('Not for children under 13',
-        '<p>Pintu is not meant for children under 13, and we don\'t knowingly collect information from them. If you think a child has added information to a room, ask the room to remove it or tell us via the Contact page.</p>') +
+        '<p>OurStop is not meant for children under 13, and we don\'t knowingly collect information from them. If you think a child has added information to a room, ask the room to remove it or tell us via the Contact page.</p>') +
       infoCard('What not to put in a room',
         '<p>Rooms are for planning meetups and splitting bills. Don\'t add passwords, bank details, health information or anything you wouldn\'t share in a group chat.</p>') +
       infoCard('Changes',
@@ -474,11 +474,11 @@
 
   function renderTerms() {
     infoScreen('Terms', updatedLine() +
-      infoCard('Using Pintu',
-        '<p>Pintu is a free tool for finding a fair meetup spot, choosing food and splitting bills. By using it you agree to these terms. If you don\'t agree, please don\'t use it.</p>' +
-        '<p>Pintu NYC is an independent student project based in New York. You can reach us at the address on the <a href="#/contact">Contact page</a>.</p>') +
+      infoCard('Using OurStop',
+        '<p>OurStop is a free tool for finding a fair meetup spot, choosing food and splitting bills. By using it you agree to these terms. If you don\'t agree, please don\'t use it.</p>' +
+        '<p>OurStop is an independent student project based in New York. You can reach us at the address on the <a href="#/contact">Contact page</a>.</p>') +
       infoCard('The service as it is',
-        '<p>Pintu is provided free of charge and "as is", without warranties of any kind. We may change, pause or stop it at any time. To the extent the law allows, we are not responsible for losses from using it, including missed trains, wrong information or disagreements about money.</p>') +
+        '<p>OurStop is provided free of charge and "as is", without warranties of any kind. We may change, pause or stop it at any time. To the extent the law allows, we are not responsible for losses from using it, including missed trains, wrong information or disagreements about money.</p>') +
       infoCard('Subway times are estimates',
         '<p>Travel times are based on MTA schedules, not live service, and don\'t reflect delays, closures or planned work. Always check the MTA before you go.</p>') +
       infoCard('Restaurant information',
@@ -486,11 +486,11 @@
       infoCard('Bars, clubs and age rules',
         '<p>Bars and clubs are shown with a 21+ tag. You\'re responsible for age rules: check the venue\'s policy and bring ID.</p>') +
       infoCard('Money',
-        '<p>Ledger totals and who-pays-whom are there to help you add things up. People settle up with each other themselves. Pintu never holds, moves or handles money. A Venmo link only opens Venmo with the amount and note filled in, and you confirm the payment there.</p>') +
+        '<p>Ledger totals and who-pays-whom are there to help you add things up. People settle up with each other themselves. OurStop never holds, moves or handles money. A Venmo link only opens Venmo with the amount and note filled in, and you confirm the payment there.</p>') +
       infoCard('Rooms and what you add',
         '<p>Anyone with a room code can view and edit that room, so share codes only with people you\'re planning with. Don\'t put sensitive or illegal content in a room. You are responsible for what you add.</p>') +
       infoCard('Not affiliated',
-        '<p>Pintu is not affiliated with, endorsed by or sponsored by the MTA, the City of New York, OpenStreetMap, OpenTable, Resy or Venmo. Their names appear only to describe links and data sources.</p>') +
+        '<p>OurStop is not affiliated with, endorsed by or sponsored by the MTA, the City of New York, OpenStreetMap, OpenTable, Resy or Venmo. Their names appear only to describe links and data sources.</p>') +
       infoCard('Data credits',
         infoList([
           'Subway schedules: MTA GTFS.',
@@ -513,7 +513,7 @@
   function renderContact() {
     var addr = contactEmail();
     var reach = addr
-      ? '<a class="btn btn-primary btn-lg btn-block" href="mailto:' + esc(addr) + '?subject=' + encodeURIComponent('Pintu NYC feedback') + '">Email us</a>' +
+      ? '<a class="btn btn-primary btn-lg btn-block" href="mailto:' + esc(addr) + '?subject=' + encodeURIComponent('OurStop feedback') + '">Email us</a>' +
         '<p class="caption info-address num">' + esc(addr) + '</p>'
       : '<p class="info-soon">Contact details coming soon.</p>';
     infoScreen('Contact',
@@ -526,13 +526,13 @@
           'Your phone and browser, such as iPhone with Safari.',
         ])) +
       infoCard('Privacy and terms',
-        '<p>How Pintu handles your data, and the rules for using it.</p>' + infoLinks()));
+        '<p>How OurStop handles your data, and the rules for using it.</p>' + infoLinks()));
   }
 
   // ------------------------------------------------------------ trips
   function dayStart(ms) { var d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); }
   function renderTrips() {
-    document.title = 'My trips · Pintu';
+    document.title = 'My trips · OurStop';
     var all = loadTrips(), f = S.tripFilter;
     var list = all.filter(function (t) { return f === 'all' || t.kind === (f === 'ledgers' ? 'ledger' : 'meetup'); });
     var weekAgo = dayStart(Date.now()) - 6 * 864e5;
@@ -591,7 +591,7 @@
 
   // ------------------------------------------------------------ meetup room: create / join
   function renderMeet() {
-    document.title = 'Find the middle · Pintu';
+    document.title = 'Find the middle · OurStop';
     show('<main class="screen">' + topbar('Find the middle', '#/') +
       '<div class="content">' +
       '<section class="panel room-create" aria-labelledby="mtTitle">' +
@@ -672,7 +672,7 @@
   function renderNotFound(code) {
     show('<main class="screen">' + topbar('Room not found', '#/meet') +
       '<div class="content"><div class="panel"><p>We couldn\'t find a meetup with code <b class="num">' + esc(code) + '</b>.</p>' +
-      (store.mode === 'local' ? '<p class="small muted">This copy of Pintu is running in local mode, so rooms only exist in the browser that made them.</p>' : '') +
+      (store.mode === 'local' ? '<p class="small muted">This copy of OurStop is running in local mode, so rooms only exist in the browser that made them.</p>' : '') +
       '<a class="btn btn-primary" href="#/meet">Start a new meetup</a></div></div></main>');
   }
 
@@ -1151,7 +1151,7 @@
     var head = topbar('Meetup spots', roomHeaderBack(''), roomHeaderRight());
     if (people.length < 2) {
       return show('<main class="screen">' + head + '<div class="content">' +
-        '<div class="panel"><div class="empty">Add at least two starting points and Pintu will find the stop where nobody\'s trip is long.</div>' +
+        '<div class="panel"><div class="empty">Add at least two starting points and OurStop will find the stop where nobody\'s trip is long.</div>' +
         '<a class="btn btn-outline btn-block" href="#/r/' + esc(S.code) + '">Add starting points</a></div>' +
         '</div></main>');
     }
@@ -1468,7 +1468,7 @@
     var text = Plan.shareText(plan, { lead: w.lead, time: w.time }, S.data.room.meet.name, demo ? null : roomUrl(S.code) + '/room');
     if (demo) text += ' (demo room — start a real meetup to share a link)';
     if (navigator.share) {
-      try { await navigator.share({ title: plan.name + ' · Pintu', text: text }); return; }
+      try { await navigator.share({ title: plan.name + ' · OurStop', text: text }); return; }
       catch (e) { if (e.name === 'AbortError') return; }
     }
     try { await navigator.clipboard.writeText(text); toast('Plan copied — paste it in the group chat.'); }
@@ -2070,7 +2070,7 @@
   }
 
   function renderLedgerNew() {
-    document.title = 'Trip ledger · Pintu';
+    document.title = 'Trip ledger · OurStop';
     show('<main class="screen">' + topbar('Trip ledger', '#/') +
       '<div class="content">' +
       '<section class="panel" aria-labelledby="ledgerNewTitle">' +
@@ -2106,7 +2106,7 @@
     // A brand-new ledger with just you: start on People so adding friends comes first.
     if (!S.ledgerTab && isLedgerRoom() && people.length < 2 && !L.expenses.length) S.ledgerTab = 'people';
     var tab = S.ledgerTab || 'expenses';
-    document.title = room.name + ' · Pintu';
+    document.title = room.name + ' · OurStop';
     var share = '<a class="back" href="#/r/' + esc(S.code) + '/room" aria-label="Share room" style="color:var(--ink)">' +
       '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + ICON.share + '</svg></a>';
     var tabs = [['people', 'People', people.length], ['expenses', 'Expenses', L.expenses.length], ['settle', 'Settle up', null]];
@@ -2184,7 +2184,7 @@
       var from = people.find(function (p) { return p.id === t.from; }) || { name: 'Someone' };
       var to = people.find(function (p) { return p.id === t.to; }) || { name: 'Someone' };
       var key = t.from + '>' + t.to, paid = !!(S.data.room.bill && S.data.room.bill.paid && S.data.room.bill.paid[key]);
-      var venmo = Split.venmoLink(to.venmo, t.cents, S.data.room.name + ' (Pintu)');
+      var venmo = Split.venmoLink(to.venmo, t.cents, S.data.room.name + ' (OurStop)');
       return '<div class="pay-row' + (paid ? ' is-paid' : '') + '">' + avatar(from, peopleList().indexOf(from), 'sm') +
         '<span class="txt"><b>' + esc(from.name) + '</b> → <b>' + esc(to.name) + '</b>' + (paid ? '<span class="paid-note">Paid ✓</span>' : '') + '</span>' +
         '<span class="amt num">' + Split.money(t.cents) + '</span>' +
@@ -2330,8 +2330,8 @@
   function inviteUrl() { return roomUrl(S.code) + (isLedgerRoom() ? '/ledger' : ''); }
   function inviteText() {
     return isLedgerRoom()
-      ? 'Join "' + S.data.room.name + '" on Pintu — add what you paid and we\'ll work out who owes whom.'
-      : 'Join "' + S.data.room.name + '" on Pintu — add where you\'re coming from and we\'ll find the fair place to meet.';
+      ? 'Join "' + S.data.room.name + '" on OurStop — add what you paid and we\'ll work out who owes whom.'
+      : 'Join "' + S.data.room.name + '" on OurStop — add where you\'re coming from and we\'ll find the fair place to meet.';
   }
   async function copyInvite(btn) {
     var url = inviteUrl();
@@ -2347,7 +2347,7 @@
     var url = inviteUrl();
     text = text || inviteText();
     if (navigator.share) {
-      try { await navigator.share({ title: S.data.room.name + ' · Pintu', text: text, url: url }); return; }
+      try { await navigator.share({ title: S.data.room.name + ' · OurStop', text: text, url: url }); return; }
       catch (e) { if (e.name === 'AbortError') return; }
     }
     try { await navigator.clipboard.writeText(text + ' ' + url); toast('Invite link copied — paste it in the group chat.'); }
@@ -2534,7 +2534,7 @@
           : idsAdded ? 'Restored who you are in ' + idsAdded + ' trip' + (idsAdded === 1 ? '' : 's') : 'Nothing new in that backup');
         if (dlg) dlg.close();
         if (S.route === 'trips') renderTrips();
-      } catch (err) { toast('That file isn\'t a Pintu backup.'); }
+      } catch (err) { toast('That file isn\'t an OurStop backup.'); }
     };
     reader.readAsText(file);
   }
