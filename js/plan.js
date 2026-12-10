@@ -85,7 +85,26 @@
     return out.slice(-50);
   }
 
-  var api = { voters: voters, matches: matches, progress: progress, planFrom: planFrom, shareText: shareText, seedSeen: seedSeen };
+  // people: [{name, you}] who haven't swiped. "You haven't swiped yet" /
+  // "Dee hasn't swiped yet" / "You and Dee haven't swiped yet" / ''.
+  function notSwipedText(people) {
+    people = people || [];
+    if (!people.length) return '';
+    var names = people.map(function (p) { return p.you ? 'You' : p.name; });
+    // Someone literally named "You" reads as "You" too.
+    var plural = names.length > 1 || names[0].toLowerCase() === 'you';
+    var text = names.length === 1 ? names[0] : names.length === 2 ? names[0] + ' and ' + names[1]
+      : names.slice(0, 2).join(', ') + ' and ' + (names.length - 2) + ' more';
+    return text + (plural ? ' haven\'t' : ' hasn\'t') + ' swiped yet';
+  }
+
+  // "2 of 4 have swiped" / "1 of 3 has swiped"; '' when nobody has (or there is no one).
+  function swipedCountText(voted, total) {
+    if (!(voted > 0) || !(total > 0)) return '';
+    return voted + ' of ' + total + (voted === 1 ? ' has' : ' have') + ' swiped';
+  }
+
+  var api = { notSwipedText: notSwipedText, swipedCountText: swipedCountText, voters: voters, matches: matches, progress: progress, planFrom: planFrom, shareText: shareText, seedSeen: seedSeen };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PintuPlan = api;
 })(typeof window !== 'undefined' ? window : this);

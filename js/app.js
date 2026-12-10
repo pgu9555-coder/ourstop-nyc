@@ -822,12 +822,14 @@
   function renderWhere() {
     var t = hangoutTime(), people = peopleList(), me = S.me;
     var addingFriend = S.addingFriend, whenOpen = !!S.whenOpen;
+    var invitee = !me && people.length > 0;   // opened the invite link, hasn't said who they are yet
     var html = '<main class="screen">' + topbar('Find the middle', '#/meet', roomHeaderRight()) +
       '<div class="content">' +
+      (invitee ? inviteeHeaderHTML() : inviteeNextHTML()) +
       '<section class="panel where-panel" aria-labelledby="whereTitle">' +
         '<div class="intro"><h2 class="screen-title" id="whereTitle">Where\'s everyone coming from?</h2>' +
         '<p>We\'ll find the subway stop where nobody\'s trip is long.</p></div>' +
-        inviteCardHTML() +
+        (invitee ? '' : inviteCardHTML()) +
         '<div class="when-bar when-row" role="group" aria-label="When are you leaving?">' +
           '<span class="lead">' + icon('clock', 'sm') + 'Leaving</span>' +
           '<button type="button" class="chip" data-act="when-now" aria-pressed="' + t.isNow + '">Now</button>' +
@@ -842,7 +844,7 @@
         '<div class="section-label" style="display:flex;align-items:center;gap:8px;color:var(--ink-soft)">' + icon('people', 'sm') + 'Starting points</div>' +
         (!people.length ? '<div class="empty">Nobody yet. Add yourself first.</div>' : '') +
         people.map(function (p, i) { return personCardHTML(p, i); }).join('') +
-        (me ? '' : joinAsHTML()) +
+        (me || invitee ? '' : joinAsHTML()) +
         (addingFriend
           ? '<form class="add-friend-form" id="addFriendForm"><label class="grow" style="display:block"><span class="sr">Friend\'s name</span>' +
             '<input class="input" name="name" maxlength="40" placeholder="Friend\'s name" autocomplete="off" required></label>' +
@@ -860,6 +862,24 @@
       if (card) card.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' });
       if (inp) inp.focus({ preventScroll: true });
     }
+  }
+
+  // First thing a friend sees on the invite link: who invited them, where, and who they are.
+  function inviteeHeaderHTML() {
+    var people = peopleList(), host = people[personIndex(roomHostId(S.data.room))] || people[0];
+    var meet = S.data.room.meet;
+    return '<section class="panel invitee" aria-labelledby="inviteeTitle">' +
+      '<div class="invitee-k">' + icon('people', 'sm') + 'You\'re invited</div>' +
+      '<h2 class="screen-title" id="inviteeTitle">' + esc(host ? host.name : 'A friend') + ' invited you to ' + esc(S.data.room.name) + '</h2>' +
+      (meet ? '<p class="invitee-meet">' + icon('pin', 'sm') + 'Meeting at <b>' + esc(meet.name) + '</b></p>' : '') +
+      joinAsHTML() + '</section>';
+  }
+  // Once they have identified: "Meeting at <stop>" with a shortcut straight to swiping.
+  function inviteeNextHTML() {
+    var meet = S.data.room.meet, me = S.me;
+    if (!meet || !me || S.route !== 'where' || hasVoted(me) || me === roomHostId(S.data.room)) return '';
+    return '<section class="panel invitee-next"><p class="invitee-meet">' + icon('pin', 'sm') + 'Meeting at <b>' + esc(meet.name) + '</b></p>' +
+      '<a class="btn btn-primary btn-block" href="#/r/' + esc(S.code) + '/food">Start swiping →</a></section>';
   }
 
   // A big, obvious way to bring friends in: the top-bar code pill alone was easy to miss.
@@ -910,7 +930,7 @@
   function joinAsHTML() {
     var people = peopleList();
     return '<form class="panel tight" id="joinAsForm" style="gap:10px">' +
-      '<div class="heading-sm">Who are you?</div>' +
+      '<div class="heading-sm">Who are you? Tap your name</div>' +
       (people.length
         ? '<div class="chip-row" role="group" aria-label="Pick your name">' + people.map(function (p) {
             return '<button type="button" class="chip" data-act="claim-me" data-id="' + esc(p.id) + '">I\'m ' + esc(p.name) + '</button>';
@@ -1250,11 +1270,17 @@
   }
   // "Dee hasn't swiped yet" / "Dee and Eve haven't swiped yet" / ''.
   function notSwipedLine() {
-    var v = roomVoters(), rest = peopleList().filter(function (p) { return v.indexOf(p.id) < 0; }).map(function (p) { return p.name; });
-    if (!rest.length) return '';
-    var names = rest.length === 1 ? rest[0] : rest.length === 2 ? rest[0] + ' and ' + rest[1]
-      : rest.slice(0, 2).join(', ') + ' and ' + (rest.length - 2) + ' more';
-    return names + (rest.length === 1 ? ' hasn\'t' : ' haven\'t') + ' swiped yet';
+    var v = roomVoters();
+    return Plan.notSwipedText(peopleList().filter(function (p) { return v.indexOf(p.id) < 0; })
+      .map(function (p) { return { name: p.name, you: p.id === S.me }; }));
+  }
+  // "2 of 4 have swiped" next to the match text, so a match from two votes is visibly early.
+  function swipedCountLine() {
+    return Plan.swipedCountText(roomVoters().length, peopleList().length);
+  }
+  function matchProgressLine() {
+    var a = swipedCountLine(), b = notSwipedLine();
+    return a && b ? a + ' · ' + b : a || b;
   }
   function votersLiked(m) {
     var n = roomVoters().length;
@@ -1301,10 +1327,12 @@
   }
   // A safe link to book (or at least see) the place: its own booking page, else its website.
   function reserveLink(v) {
-    var book = safeUrl(v.book);
-    if (book) return { href: book, label: 'Reserve' };
-    var site = safeUrl(v.website);
-    return site ? { href: site, label: 'Reserve' } : null;
+    var book = safeUrl(v.book), site = safeUrl(v.website);
+    // "Reserve" only for a real booking provider; anything else is just the website.
+    if (book && Places.isBookingUrl(book)) return { href: book, label: 'Reserve' };
+    if (site && Places.isBookingUrl(site)) return { href: site, label: 'Reserve' };
+    var any = site || book;
+    return any ? { href: any, label: 'Website' } : null;
   }
   function matchCelebrationHTML(m) {
     var list = S.venues[spotKey()] || [];
@@ -1316,8 +1344,8 @@
         '<div class="match-body">' +
           '<div class="match-eyebrow"><svg class="icon sm" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>It\'s a match</div>' +
           '<h2 id="matchTitle">' + esc(v.name || 'This place') + '</h2>' +
-          '<p class="match-sub">' + esc(votersLiked(m)) + ' it' + (v.cuisine ? ' · ' + esc(v.cuisine) : '') + '</p>' +
-          (notSwipedLine() ? '<p class="match-wait">' + esc(notSwipedLine()) + '</p>' : '') +
+          '<p class="match-sub">' + esc(votersLiked(m)) + ' it' + (v.cuisine ? ' · ' + esc(Places.cuisineLabel(v.cuisine)) : '') + '</p>' +
+          (matchProgressLine() ? '<p class="match-wait">' + esc(matchProgressLine()) + '</p>' : '') +
           '<div class="match-actions">' +
             (res ? '<a class="btn btn-outline-quiet" href="' + esc(res.href) + '" target="_blank" rel="noopener">' + esc(res.label) + '</a>' : '') +
             '<a class="btn btn-outline-quiet" href="' + esc(Places.googleMapsLink(v)) + '" target="_blank" rel="noopener">Map</a>' +
@@ -1334,7 +1362,7 @@
     if (c) c.focus({ preventScroll: true });
   }
   function matchBannerHTML(m, seeHref) {
-    var wait = notSwipedLine();
+    var wait = matchProgressLine();
     return '<section class="match-banner" role="status"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>' +
       '<span class="mb-txt"><b>It\'s a match:</b> ' + esc(votersLiked(m)) + ' ' + esc(m.venue.name) +
         (wait ? '<span class="mb-wait">' + esc(wait) + '</span>' : '') + '</span>' +
@@ -1402,7 +1430,7 @@
       '<div class="plan-actions">' +
         '<button class="btn btn-primary btn-block" type="button" data-act="share-plan">' + icon('share', 'sm') + 'Share plan</button>' +
         '<div class="plan-links">' +
-          (res ? '<a class="btn btn-sm btn-outline-quiet" href="' + esc(res.href) + '" target="_blank" rel="noopener">Reserve</a>' : '') +
+          (res ? '<a class="btn btn-sm btn-outline-quiet" href="' + esc(res.href) + '" target="_blank" rel="noopener">' + esc(res.label) + '</a>' : '') +
           '<a class="btn btn-sm btn-outline-quiet" href="' + esc(directionsLink(plan)) + '" target="_blank" rel="noopener">Directions</a>' +
           '<a class="btn btn-sm btn-outline-quiet" data-act="match-split" href="' + ledgerHref() + '">Split the bill</a>' +
         '</div>' +
@@ -1549,7 +1577,7 @@
   // back to the panel (see the 'error' listener below).
   var ART_TINTS = ['coral', 'gold', 'blue', 'pink', 'green'];
   function venueArtOpen(v) {
-    var label = (v.cuisine || labelFor(v.kind)).split(/[\/,·]/)[0].trim();
+    var label = cuisineText(v);
     var art = window.PintuArt ? window.PintuArt.forVenue(v) : null;
     var tint;
     if (art) {
@@ -1604,6 +1632,7 @@
   function safeUrl(u) { return Places.safeUrl(u); }
   function venueSiteLinks(v) {
     var book = safeUrl(v.book), site = safeUrl(v.website);
+    if (book && !Places.isBookingUrl(book)) { if (!site) site = book; book = ''; }
     if (book) {
       var host = '';
       try { host = new URL(book).hostname; } catch (e) { /* keep generic label */ }
@@ -1636,11 +1665,21 @@
     });
     // Which top group is open: 'g:asian' itself, or the parent of 's:korean'.
     var openTop = filter.indexOf('g:') === 0 ? filter.slice(2) : filter.indexOf('s:') === 0 ? Places.topGroup(filter.slice(2)) : '';
+    // First row: All, Open then, the 5 biggest groups here, then More ▾. The
+    // selected group always stays in the first row (it takes the last top slot).
+    var groups = Places.GROUPS.filter(function (g) { return (topN[g.id] || 0) >= 3; });
+    var ranked = groups.slice().sort(function (x, y) { return (topN[y.id] || 0) - (topN[x.id] || 0) || groups.indexOf(x) - groups.indexOf(y); });
+    var top = ranked.slice(0, 5), rest = ranked.slice(5);
+    var sel = ranked.filter(function (g) { return g.id === openTop; })[0];
+    if (sel && top.indexOf(sel) < 0) { rest.unshift(top.pop()); top.push(sel); rest = rest.filter(function (g) { return g !== sel; }); }
+    var gchip = function (g) { return chip('g:' + g.id, g.label, openTop === g.id, topN[g.id]); };
+    var more = !!S.foodMore && rest.length > 0;
     var row = chip('all', 'All', filter === 'all') +
       ((list || []).some(function (v) { return v.hours; }) ? chip('open', 'Open then', !!S.foodOpen) : '') +
-      Places.GROUPS.filter(function (g) { return (topN[g.id] || 0) >= 3; }).map(function (g) {
-        return chip('g:' + g.id, g.label, openTop === g.id, topN[g.id]);
-      }).join('');
+      top.map(gchip).join('') +
+      (rest.length ? '<button class="chip chip-more" type="button" data-act="food-more" aria-expanded="' + more + '">' +
+        (more ? 'Less ▴' : 'More ▾') + '</button>' : '') +
+      (more ? rest.map(gchip).join('') : '');
     var sub = '';
     var group = Places.GROUPS.filter(function (g) { return g.id === openTop && g.subs; })[0];
     if (group) {
@@ -1789,9 +1828,9 @@
             (status ? '<span class="pill-tl ' + (status.cls === 'open' ? 'open' : 'closed') + '">' + esc(status.text) + '</span>' : '') +
             '<span class="pill-tr num">' + walk + ' min walk</span></div>' +
           '<div class="venue-body">' +
-            '<div><div class="eyebrow-c">' + esc(v.cuisine || labelFor(v.kind)) + '</div>' +
+            '<div><div class="eyebrow-c">' + esc(cuisineText(v)) + '</div>' +
             '<h2>' + esc(v.name) + '</h2>' +
-            '<div class="sub">' + esc(v.address || labelFor(v.kind)) + ' · near ' + esc(meet.name) + '</div></div>' +
+            '<div class="sub">' + (v.address ? esc(v.address) + ' · near ' + esc(meet.name) : esc(walk + ' min walk from ' + meet.name)) + '</div></div>' +
             '<div class="venue-tags">' +
               (liked ? '<span class="tag-liked">' + icon('heart', 'sm') + liked + (liked === 1 ? ' friend' : ' friends') + ' liked this</span>' : '') +
               (v.adults ? '<span style="background:var(--pink-tint);color:var(--pink-ink)">21+</span>' : '') +
@@ -1872,7 +1911,7 @@
     if (list && S.me) {
       var nowVid = queue && queue.length ? queue[0].id : null;
       if (S.deckVid !== undefined && nowVid !== S.deckVid) {
-        announce(nowVid ? 'Next: ' + queue[0].name + ', ' + (queue[0].cuisine || labelFor(queue[0].kind)) + ', ' +
+        announce(nowVid ? 'Next: ' + queue[0].name + ', ' + cuisineText(queue[0]) + ', ' +
           mins(window.PintuSubway.walkSec(queue[0].meters)) + ' min walk' : 'No more places');
       }
       S.deckVid = nowVid;
@@ -1908,9 +1947,13 @@
       icon('undo') + (withText ? 'Undo last vote' : '') + '</button>';
   }
 
+  // Friendly cuisine name for a card ("Sandwiches", not "SOUPS/SALADS/SANDWICHES").
+  function cuisineText(v) {
+    return Places.cuisineLabel(v.cuisine) || labelFor(v.kind);
+  }
   function labelFor(kind) {
     return { restaurant: 'Restaurant', fast_food: 'Quick bite', food_court: 'Food hall', bar: 'Bar', pub: 'Pub',
-      biergarten: 'Beer garden', cafe: 'Café', ice_cream: 'Dessert' }[kind] || 'Place';
+      biergarten: 'Beer garden', cafe: 'Café', ice_cream: 'Dessert', fun: 'Night out' }[kind] || 'Place';
   }
 
   async function loadVenues(key, meet) {
@@ -2033,11 +2076,13 @@
     openExpenseDialog(null, { title: ('Dinner at ' + v.name).slice(0, 60), taxTip: true });
   }
 
+  function allPaid(r, L) {
+    return !!(r.transfers.length && r.transfers.every(function (t) { return L.paid[t.from + '>' + t.to]; }));
+  }
   // Settle tab extras: ask the person who is owed for their Venmo, and celebrate when all is paid.
   function settleExtrasHTML(r, L) {
     var me = peopleList()[personIndex(S.me)], html = '';
-    var allPaid = r.transfers.length && r.transfers.every(function (t) { return L.paid[t.from + '>' + t.to]; });
-    if (allPaid) return '<div class="all-settled" role="status">All settled 🎉</div>';
+    if (allPaid(r, L)) return '';
     var owedToMe = me && r.transfers.some(function (t) { return t.to === me.id && !L.paid[t.from + '>' + t.to]; });
     if (owedToMe && !me.venmo) {
       html += '<form class="venmo-ask" id="venmoAskForm"><div class="heading-sm">Add your Venmo so friends can pay you in one tap</div>' +
@@ -2124,18 +2169,20 @@
           '<span class="amt">' + Split.money(total) + '</span></button>';
       }).join('') : '<div class="empty">No expenses yet. Add one as you pay.</div>') + '</div>' +
       '<button class="add-dash" type="button" data-act="add-expense">+ Add expense</button>' +
-      settlePanelHTML(r, people);
-      if (r.transfers.length && r.transfers.every(function (t) { return L.paid[t.from + '>' + t.to]; }))
-        body = '<div class="all-settled compact" role="status">All settled 🎉</div>' + body;
+      (r.transfers.length
+        ? '<button class="settle-link" type="button" data-act="ledger-tab" data-t="settle">' +
+          (allPaid(r, L) ? 'All settled 🎉' : r.transfers.length + ' payment' + (r.transfers.length === 1 ? '' : 's') + ' to settle') +
+          '<span>Settle up →</span></button>' : '');
     } else {
-      body = settleExtrasHTML(r, L) + '<div class="list-card">' + people.map(function (p, i) {
+      var done = allPaid(r, L);
+      body = settleExtrasHTML(r, L) + settlePanelHTML(r, people, done) + (done ? '' : '<div class="list-card">' + people.map(function (p, i) {
         var net = r.balances[p.id] || 0;
         var cls = net > 0 ? 'in' : net < 0 ? 'out' : '';
         return '<div class="bal-row">' + avatar(p, i, 'lg') +
           '<div class="txt"><span class="n">' + esc(p.name) + '</span>' +
           '<span>' + (net > 0 ? 'is owed' : net < 0 ? 'owes' : 'all square') + '</span></div>' +
           '<span class="net ' + cls + '">' + (net === 0 ? '—' : Split.money(Math.abs(net))) + '</span></div>';
-      }).join('') + '</div>' +
+      }).join('') + '</div>') +
       '<div class="caption" style="text-align:center;margin:4px 0">Total spent: <b class="num">' + Split.money(r.total) + '</b></div>' +
       '<button class="btn btn-primary btn-block" type="button" data-act="copy-summary">Copy summary for the group chat</button>';
     }
@@ -2156,23 +2203,24 @@
     if (S.handoff === S.code) { S.handoff = null; matchHandoff(); }
   }
 
-  function settlePanelHTML(r, people) {
+  function settlePanelHTML(r, people, done) {
     var rows = r.transfers.map(function (t) {
       var from = people.find(function (p) { return p.id === t.from; }) || { name: 'Someone' };
       var to = people.find(function (p) { return p.id === t.to; }) || { name: 'Someone' };
       var key = t.from + '>' + t.to, paid = !!(S.data.room.bill && S.data.room.bill.paid && S.data.room.bill.paid[key]);
       var venmo = Split.venmoLink(to.venmo, t.cents, S.data.room.name + ' (Pintu)');
-      return '<div class="pay-row">' + avatar(from, peopleList().indexOf(from), 'sm') +
-        '<span class="txt"><b>' + esc(from.name) + '</b> → <b>' + esc(to.name) + '</b></span>' +
+      return '<div class="pay-row' + (paid ? ' is-paid' : '') + '">' + avatar(from, peopleList().indexOf(from), 'sm') +
+        '<span class="txt"><b>' + esc(from.name) + '</b> → <b>' + esc(to.name) + '</b>' + (paid ? '<span class="paid-note">Paid ✓</span>' : '') + '</span>' +
         '<span class="amt num">' + Split.money(t.cents) + '</span>' +
         (venmo && !paid ? '<a class="btn btn-sm btn-venmo" target="_blank" rel="noopener" href="' + esc(venmo) + '">Venmo</a>' : '') +
         '<button class="paid-toggle' + (paid ? ' on' : '') + '" type="button" data-act="toggle-paid" data-key="' + esc(key) + '" aria-pressed="' + paid + '">' +
           (paid ? icon('check', 'xs') + 'Paid' : 'Mark paid') + '</button></div>';
     }).join('');
-    return '<section class="settle-panel" aria-labelledby="settleTitle">' +
-      '<div class="head"><h2 id="settleTitle">Who pays whom</h2><span class="caption num">' + r.transfers.length + ' payment' + (r.transfers.length === 1 ? '' : 's') + '</span></div>' +
+    return (done ? '<div class="all-settled" role="status">All settled 🎉</div>' : '') +
+      '<section class="settle-panel' + (done ? ' settled' : '') + '" aria-labelledby="settleTitle">' +
+      '<div class="head"><h2 id="settleTitle">Who pays whom</h2><span class="caption num">' +
+        (done ? 'all paid' : r.transfers.length + ' payment' + (r.transfers.length === 1 ? '' : 's')) + '</span></div>' +
       (rows || '<div class="empty">Everyone\'s square. Nothing to settle.</div>') +
-      '<button class="btn btn-primary btn-block" type="button" data-act="copy-summary">Copy summary for the group chat</button>' +
       '</section>';
   }
 
@@ -2192,19 +2240,26 @@
       dlg.addEventListener('submit', function (e) { e.preventDefault(); saveExpenseFromDialog(dlg); });
       dlg.addEventListener('change', function (e) {
         if (e.target.name === 'taxTip') dlg.querySelector('[data-tip-row]').hidden = !e.target.checked;
+        updateAmountHint(dlg);
+      });
+      dlg.addEventListener('input', function (e) {
+        if (e.target.name === 'amount' || e.target.name === 'tipPct') updateAmountHint(dlg);
       });
     }
     var L = ledgerOf(S.data.room), e = id ? L.expenses.find(function (x) { return x.id === id; }) : null;
     var people = peopleList();
     dlg.dataset.editing = e ? e.id : '';
     var payer = e ? e.payerId : (S.me || (people[0] && people[0].id));
+    // Manually added expenses start with tax + tip OFF (people type the receipt total);
+    // the auto-filled "Dinner at <place>" keeps it ON because there the amount is the food subtotal.
     var taxOn = e ? !!e.taxTip : !!(preset && preset.taxTip);
     dlg.innerHTML = '<form method="dialog" class="dlg" id="expenseForm">' +
       '<h3 id="expTitle">' + (e ? 'Edit expense' : 'Add expense') + '</h3>' +
       '<label class="field"><span class="caption">What was it?</span>' +
         '<input class="input" name="title" maxlength="60" placeholder="Dinner at Jongro BBQ" required value="' + esc(e ? e.title : (preset && preset.title) || '') + '"></label>' +
-      '<label class="field"><span class="caption">Amount (USD)</span>' +
+      '<label class="field"><span class="caption" data-amount-label>' + (taxOn ? 'Subtotal (before tax &amp; tip)' : 'Total paid') + '</span>' +
         '<div class="money"><span>$</span><input class="input num" name="amount" inputmode="decimal" placeholder="0.00" required value="' + (e ? (e.cents / 100).toFixed(2) : '') + '"></div></label>' +
+      '<div class="caption amount-total" data-amount-total aria-live="polite"></div>' +
       '<label class="field"><span class="caption">Paid by</span>' +
         '<select class="input" name="payer">' + people.map(function (p) {
           return '<option value="' + esc(p.id) + '"' + (p.id === payer ? ' selected' : '') + '>' + esc(p.name) + '</option>';
@@ -2224,8 +2279,22 @@
         '<button class="btn" type="button" data-act="close-dialog">Cancel</button>' +
         '<button class="btn btn-primary" type="submit">Save</button></div>' +
       '</form>';
+    updateAmountHint(dlg);
     dlg.showModal ? dlg.showModal() : dlg.setAttribute('open', '');
     setTimeout(function () { var t = dlg.querySelector(preset && preset.title ? '[name=amount]' : '[name=title]'); if (t) t.focus(); }, 30);
+  }
+
+  // Field label + live total so nobody types a receipt total into a "subtotal" box.
+  function updateAmountHint(dlg) {
+    var f = dlg.querySelector('#expenseForm');
+    if (!f) return;
+    var on = f.taxTip.checked, lab = dlg.querySelector('[data-amount-label]'), out = dlg.querySelector('[data-amount-total]');
+    if (lab) lab.textContent = on ? 'Subtotal (before tax & tip)' : 'Total paid';
+    var cents = Split.parseMoney(f.amount.value);
+    if (!on || !(cents > 0)) { out.textContent = on ? 'Enter the food and drink subtotal; we add tax and tip.' : ''; return; }
+    var tip = Split.parseTipPct(f.tipPct.value);
+    if (tip == null) { out.textContent = ''; return; }
+    out.textContent = 'Total with tax ' + Split.NYC_TAX + '% + tip ' + tip + '%: ' + Split.money(Split.expenseTotal({ cents: cents, taxTip: true, tipPct: tip }));
   }
 
   function saveExpenseFromDialog(dlg) {
@@ -2497,6 +2566,7 @@
   // ------------------------------------------------------------ actions
   var ACTIONS = {
     'trip-filter': function (t) { S.tripFilter = t.dataset.f; renderTrips(); },
+    'food-more': function () { S.foodMore = !S.foodMore; render(); },
     'when-now': function () { S.whenOpen = false; setWhen(null); },
     'when-pick': function () {
       S.whenOpen = !S.whenOpen; render();
@@ -2597,10 +2667,8 @@
       var L = ledgerOf(S.data.room), paid = Object.assign({}, L.paid);
       var marking = !paid[t.dataset.key];
       if (marking) paid[t.dataset.key] = true; else delete paid[t.dataset.key];
-      // Marking the last open payment: show the Settle tab, where "All settled" lives.
       var r = ledgerSettle().r;
       var done = marking && r.transfers.length && r.transfers.every(function (x) { return paid[x.from + '>' + x.to]; });
-      if (done) S.ledgerTab = 'settle';
       saveLedger({ expenses: L.expenses, paid: paid });
       if (done) toast('All settled 🎉');
     },
