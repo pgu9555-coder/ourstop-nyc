@@ -74,18 +74,39 @@ SPAM_HTML = re.compile(r"\b(gacor|togel|maxwin|sbobet|kratonbet|judi\s*(?:online
 # use. A photo on any other host than the website's own is dropped.
 PHOTO_CDNS = (
     "squarespace.com", "squarespace-cdn.com", "wixstatic.com", "shopify.com", "myshopify.com", "cloudinary.com",
-    "imgix.net", "wp.com", "googleusercontent.com", "googleapis.com", "cloudfront.net", "amazonaws.com", "fbcdn.net",
-    "cdninstagram.com", "instagram.com", "toasttab.com", "popmenu.com", "popmenucloud.com", "getbento.com",
+    "imgix.net", "wp.com", "googleusercontent.com",
+    "toasttab.com", "popmenu.com", "popmenucloud.com", "getbento.com",
     "bentobox.com", "spotapps.co", "wsimg.com", "website-files.com", "webflow.com", "menusifu.com", "wikimedia.org",
     "wikipedia.org", "ctfassets.net", "sanity.io", "mktgcdn.com", "framerusercontent.com", "chowlyinc.com",
     "cdn-website.com", "website-editor.net", "hibuwebsites.com", "cargo.site", "nitrocdn.com", "vimeocdn.com",
     "bigcommerce.com", "imagedelivery.net", "arryved.com", "fbgcdn.com", "ezordernow.com", "datocms-assets.com",
-    "prismic.io", "pleinaircdn.com", "storyblok.com", "wpengine.com", "wpenginepowered.com", "filesafe.space",
-    "leadconnectorhq.com", "clvaw-cdnwnd.com", "rmcdn.net", "nicepagecdn.com", "jimcdn.com", "secure.website",
-    "nccdn.net", "s4shops.com", "slicelife.com", "hungerrush.com", "clover.com", "yzcdn.cn", "capacms.com",
-    "applova.io", "eatermenu.com", "b-cdn.net", "evbuc.com", "cfacdn.com", "barcadeapp.com", "getsauce.cloud",
+    "prismic.io", "pleinaircdn.com", "storyblok.com", "filesafe.space",
+    "leadconnectorhq.com", "clvaw-cdnwnd.com", "rmcdn.net", "nicepagecdn.com", "secure.website",
+    "s4shops.com", "slicelife.com", "hungerrush.com", "clover.com", "yzcdn.cn", "capacms.com",
+    "applova.io", "eatermenu.com", "evbuc.com", "cfacdn.com", "barcadeapp.com", "getsauce.cloud",
     "menubero.com", "foodhub.com", "tambourine.com", "zoyaf.com", "cntrl.site", "readdy.ai", "base44.com",
-    "derbyflow.us", "ww-api.com", "windows.net",
+    "derbyflow.us", "ww-api.com",
+)
+
+# Multi-tenant storage / CDN hosts: anyone can put a file on them, so a photo
+# there is kept only when the bucket or host name (or, for S3 path-style
+# URLs, the first path segment) matches the restaurant's own website name,
+# e.g. https://foo-nyc.s3.amazonaws.com/x.jpg for foo-nyc.com.
+# Together with PHOTO_CDNS above this is the whole photo allowlist
+# (photo_host_ok); the website's own registrable domain is always allowed.
+PHOTO_SHARED_HOSTS = (
+    "amazonaws.com",
+    "cloudfront.net",
+    "windows.net",
+    "googleapis.com",
+    "b-cdn.net",
+    "fbcdn.net",
+    "cdninstagram.com",
+    "instagram.com",
+    "wpengine.com",
+    "wpenginepowered.com",
+    "nccdn.net",
+    "jimcdn.com",
 )
 
 
@@ -117,6 +138,21 @@ def host_name(url):
     return re.sub(r"[^a-z0-9]", "", re.sub(r"^www\.", "", host).rpartition(".")[0])
 
 
+def shared_host_matches(photo, website):
+    """Does a photo on a multi-tenant host (S3, CloudFront, ...) carry the
+    restaurant's name in its host or first path segment?"""
+    u = urllib.parse.urlparse(photo or "")
+    first = (u.path.strip("/").split("/") or [""])[0]
+    w = host_name(website)
+    for cand in ((u.hostname or "").lower(), first.lower()):
+        a = re.sub(r"[^a-z0-9]", "", cand)
+        if a and w:
+            m = difflib.SequenceMatcher(None, a, w).find_longest_match(0, len(a), 0, len(w))
+            if m.size >= max(6, min(len(w), 8)) or (w in a and len(w) >= 4):
+                return True
+    return False
+
+
 def photo_host_ok(photo, website):
     """A photo may come from the website's own domain (or a sister domain of
     the same name, e.g. lasirenenyc.com / lasirene.nyc) or a known image CDN."""
@@ -126,6 +162,8 @@ def photo_host_ok(photo, website):
     if any(pd == c or pd.endswith("." + c) for c in PHOTO_CDNS):
         return True
     wd = site_domain(website)
+    if any(pd == c or pd.endswith("." + c) for c in PHOTO_SHARED_HOSTS):
+        return bool(wd) and shared_host_matches(photo, website)
     if not wd:
         return False
     if pd == wd:
