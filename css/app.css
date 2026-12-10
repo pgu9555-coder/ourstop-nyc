@@ -293,6 +293,9 @@ h1, h2, h3, p { margin: 0; }
 .join-card .head { display: flex; gap: 12px; align-items: center; }
 .join-card .head p { font-size: 12px; color: var(--ink-soft); margin-top: 1px; }
 .join-fields { display: flex; flex-direction: column; gap: 8px; }
+.home-tools { display: flex; flex-direction: column; gap: 10px; }
+.home-tools-note { text-align: center; margin: 0; padding: 8px 12px; background: var(--card); border: 1px dashed var(--line); border-radius: var(--r-lg); }
+.home-tools-note a { font-weight: 600; white-space: nowrap; }
 .home-backup { display: flex; align-items: center; justify-content: center; gap: 4px; flex-wrap: wrap; }
 .home-backup .btn-ghost { font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 .home-foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 0; padding-top: 8px; border-top: 1px solid var(--line); }
@@ -747,7 +750,7 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
 .plan-row .nostart-add { margin-left: auto; flex: none; font-weight: 600; color: var(--coral-ink); text-decoration: underline; text-underline-offset: 2px; }
 /* ------------------------------------------------------------ home: wide-screen landing (>=1024px)
    Phone layout is untouched: the wrappers vanish and the extras stay hidden below 1024px. */
-.home-top, .home-tools, .hero-actions { display: contents; }
+.home-top, .hero-actions { display: contents; }
 .home-facts, .home-mock { display: none; }
 
 @media (min-width: 1024px) {
@@ -824,7 +827,6 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
   .mock-map .o2 { left: 30%; top: 64%; }
 
   .home .section-label { font-size: 13px; margin: 6px 0 -6px; }
-  .home-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
   .home .tool-card { padding: 18px 16px; align-items: flex-start; }
   .home .tool-card .go { align-self: center; }
   .home .join-card {

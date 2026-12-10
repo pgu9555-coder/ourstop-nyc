@@ -319,26 +319,17 @@
       '</section>' +
       homeMockHTML() +
       '</div>' +
-      '<h2 class="section-label">Quick tools</h2>' +
-      '<div class="home-tools">' +
-      toolCard('#/meet', 'blue', 'route', 'Fair meetup · Pick a spot', 'The subway stop that\'s fair for everyone, then swipe for a place to eat') +
-      toolCard('#/spin', 'coral', 'spin', 'Who pays · Spinner', 'Whose round is it? Spin and let fate decide') +
-      toolCard('#/ledger', 'pink', 'dollar', 'Trip ledger', 'Everyone pays as you go — settle up in one tap') +
-      '</div>' +
       '<form class="panel join-card" id="joinForm" aria-labelledby="joinTitle">' +
         '<div class="head"><span class="tile gold">' + icon('ticket') + '</span>' +
-          '<div><h2 class="heading-sm" id="joinTitle">Have a room code?</h2>' +
-          '<p>Join a meetup or ledger a friend shared.</p></div></div>' +
+          '<div><h2 class="heading-sm" id="joinTitle">Got a link or code from a friend?</h2>' +
+          '<p>We\'ll ask your name inside the room.</p></div></div>' +
         '<div class="join-fields">' +
-          '<label class="grow"><span class="sr">Your name</span>' +
-            '<input class="input" name="me" maxlength="40" placeholder="Your name" autocomplete="given-name" value="' + esc(savedName()) + '"></label>' +
           '<div class="input-row grow"><label class="grow" style="display:block"><span class="sr">Room code</span>' +
             '<input class="input code num" name="code" maxlength="14" placeholder="Room code" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>' +
-          '<button class="btn btn-outline" type="submit">Join</button></div>' +
+          '<button class="btn btn-primary" type="submit">Join</button></div>' +
         '</div>' +
       '</form>' +
-      '<div class="home-backup"><button type="button" class="btn btn-ghost" data-act="backup">Backup &amp; restore</button>' +
-        '<span class="caption">Move your trips to another phone.</span></div>' +
+      '<p class="home-tools-note caption">Splitting a trip without meeting up, or deciding who pays? <a href="#/trips">Tools in Trips' + icon('arrow', 'sm') + '</a></p>' +
       '<div class="home-foot"><nav class="legal" aria-label="Pintu pages">' +
         '<a href="#/privacy">Privacy</a><a href="#/terms">Terms</a><a href="#/contact">Contact</a>' +
       '</nav>' + footerHTML() + '</div>' +
@@ -415,11 +406,8 @@
   // Typed or pasted codes: drop spaces and dashes ("VRY CPE", "vry-cpe" -> VRYCPE).
   function cleanCode(text) { return String(text || '').replace(/[\s\-\u2013\u2014]+/g, '').toUpperCase(); }
   function handleJoinHome(form) {
-    var name = form.me.value.trim();
     var code = cleanCode(form.code.value);
     if (!/^[A-Z0-9]{6,10}$/.test(code)) { toast('Room codes are 6 to 10 letters and numbers.'); return; }
-    if (!name) { toast('Add your name so the group knows who you are.'); return; }
-    lsSet('pintu_name', name);
     location.hash = '#/r/' + code;
   }
 
@@ -592,7 +580,13 @@
       '<h1 class="screen-title" style="text-align:center;font-size:19px">My trips</h1>' +
       '<div class="chip-row" role="group" aria-label="Filter trips">' + chip('all', 'All') + chip('meetups', 'Meetups') + chip('ledgers', 'Ledgers') + '</div>' +
       body +
-      '<p class="footer-note" style="margin-top:6px">Saved on this phone. Use <a href="#/" data-act="backup">Backup &amp; restore</a> on the Home page to move them.</p>' +
+      '<h2 class="section-label">Tools</h2>' +
+      '<div class="home-tools">' +
+      toolCard('#/ledger', 'pink', 'dollar', 'New trip ledger', 'Split costs on a trip \u2014 no meetup needed') +
+      toolCard('#/spin', 'coral', 'spin', 'Who pays \u00b7 Spinner', 'Whose round is it?') +
+      '</div>' +
+      '<div class="home-backup"><button type="button" class="btn btn-ghost" data-act="backup">Backup &amp; restore</button>' +
+        '<span class="caption">Move your trips to another phone.</span></div>' +
       '</div>' + tabbar('trips') + '</main>');
     // Rows show the status saved last time at once, then catch up as each room loads
     // (someone else may have added an expense or matched a place since).

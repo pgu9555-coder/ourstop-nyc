@@ -22,7 +22,7 @@ that file). The approved 390px mockups the UI follows are in `design/v1/`.
 
 | Route | Screen |
 |---|---|
-| `#/` | Home: start a meetup, quick tools, join a room by code, Backup & restore |
+| `#/` | Home: start a meetup or demo, join a room by link or code, pointer to Tools in Trips |
 | `#/meet` | Create a meetup room or join one by code |
 | `#/r/CODE` | Where everyone's coming from: start points (search or Locate), leaving now or a set time |
 | `#/r/CODE/spots` | Meetup spots: map plus the three fairest stops |
@@ -31,7 +31,7 @@ that file). The approved 390px mockups the UI follows are in `design/v1/`.
 | `#/ledger` | Start a trip ledger |
 | `#/r/CODE/ledger` | Trip ledger: people, expenses, NYC tax + tip, settle up, Venmo links |
 | `#/spin` | Who pays: a spinner, kept on this phone |
-| `#/trips` | My trips: rooms this browser has opened |
+| `#/trips` | My trips: rooms this browser has opened, plus Tools (trip ledger, spinner) and Backup & restore |
 | `#/privacy`, `#/terms`, `#/contact` | Privacy, Terms and Contact |
 
 ## How the fair stop is computed
