@@ -774,6 +774,18 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
   overflow: hidden; border-radius: 28px; background: #F6F3EA;
 }
 .mock-video { display: block; width: 100%; height: 100%; object-fit: cover; background: #F6F3EA; }
+.mock-phone { cursor: zoom-in; }
+.mock-phone:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+.mock-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 4px;
+  padding: 6px 11px; border-radius: 999px; background: rgba(15, 61, 54, 0.88); color: #fff; font-size: 12px; font-weight: 600;
+  opacity: 0.9; transition: opacity 0.2s; pointer-events: none; }
+.mock-zoom svg { width: 13px; height: 13px; transform: rotate(-45deg); }
+.mock-phone:hover .mock-zoom { opacity: 1; }
+.video-modal { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px;
+  background: rgba(15, 30, 28, 0.86); }
+.video-modal video { height: min(92vh, 92dvh, calc(94vw * 16 / 9)); aspect-ratio: 9 / 16; max-width: 94vw; border-radius: 22px; background: #F6F3EA; }
+.video-modal-x { position: absolute; top: 14px; right: 16px; width: 44px; height: 44px; border-radius: 50%; border: 0;
+  background: rgba(255, 255, 255, 0.92); color: var(--ink); font-size: 26px; line-height: 1; cursor: pointer; }
 .mock-cap { margin: 0; text-align: center; }
 
 @media (min-width: 1024px) {
