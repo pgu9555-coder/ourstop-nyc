@@ -318,6 +318,7 @@
           heroStep('blue', 'route', 'Fair stop') + heroStep('coral', 'food', 'Pick a spot') + heroStep('pink', 'dollar', 'Split the bill') +
         '</ol>' +
       '</section>' +
+      (isWide() ? '' : homeDemoCardHTML()) +
       '<form class="panel join-card" id="joinForm" aria-labelledby="joinTitle">' +
         '<div class="head"><span class="tile gold">' + icon('ticket') + '</span>' +
           '<div><h2 class="heading-sm" id="joinTitle">Got a link or code from a friend?</h2>' +
@@ -329,7 +330,7 @@
         '</div>' +
       '</form>' +
       '<p class="home-tools-note caption">Splitting a trip without meeting up, or deciding who pays? <a href="#/trips">Tools in Trips' + icon('arrow', 'sm') + '</a></p>' +
-      '</div>' + homeMockHTML() + '</div>' +
+      '</div>' + (isWide() ? homeMockHTML() : '') + '</div>' +
       '<div class="home-foot"><nav class="legal" aria-label="OurStop pages">' +
         '<a href="#/privacy">Privacy</a><a href="#/terms">Terms</a><a href="#/contact">Contact</a>' +
       '</nav>' + footerHTML() + '</div>' +
@@ -387,7 +388,28 @@
     if (home && home.currentTime) m.querySelector('video').currentTime = home.currentTime;   // carry on where the small one was
     m.querySelector('.video-modal-x').focus();
   }
+  // Phones get a story-style preview card in the first screen instead of a tall video below it.
+  function isWide() { return !!(window.matchMedia && window.matchMedia('(min-width: 1024px)').matches); }
+  function homeDemoCardHTML() {
+    return '<section class="panel demo-card" aria-labelledby="demoCardTitle">' +
+      '<div class="demo-thumb" role="button" tabindex="0" aria-label="Watch the 30-second tour">' +
+        '<video class="mock-video" src="img/promo.mp4" poster="img/promo-poster.jpg" muted loop playsinline autoplay preload="metadata" aria-hidden="true"></video>' +
+        '<span class="demo-play" aria-hidden="true"></span></div>' +
+      '<div class="demo-txt"><h2 class="heading-md" id="demoCardTitle">How it works</h2>' +
+        '<p>A 30-second tour, from link to locked-in plan.</p>' +
+        '<div class="demo-acts"><button class="btn btn-primary demo-watch" type="button">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>Watch</button>' +
+          '<a class="demo-try" href="#/demo">Try the demo</a></div></div>' +
+      '</section>';
+  }
+  if (window.matchMedia) {
+    var wideMq = window.matchMedia('(min-width: 1024px)');
+    var onWide = function () { if ((location.hash || '#/') === '#/' && $app.querySelector('.content.home')) renderHome(); };
+    if (wideMq.addEventListener) wideMq.addEventListener('change', onWide); else if (wideMq.addListener) wideMq.addListener(onWide);
+  }
   function startHomeVideo() {
+    var watch = $app.querySelector('.demo-watch');
+    if (watch) watch.addEventListener('click', openVideoModal);
     var v = $app.querySelector('.mock-video');
     if (!v) return;
     var box = v.parentNode;
