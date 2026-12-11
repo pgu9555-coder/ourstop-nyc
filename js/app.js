@@ -259,6 +259,7 @@
   }
   function tabbar(active) {
     return '<nav class="tabbar" aria-label="Main">' +
+      '<a class="tab-brand" href="#/" aria-label="OurStop home"><img src="img/icon.svg" alt="" width="28" height="28">OurStop</a>' +
       '<a href="#/" ' + (active === 'home' ? 'aria-current="page"' : '') + '>' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">' + ICON.home + '</svg>Home</a>' +
       '<a href="#/trips" ' + (active === 'trips' ? 'aria-current="page"' : '') + '>' +
@@ -363,7 +364,7 @@
   // screens and, smaller, under the hero on phones. Reduced motion: poster only.
   function homeMockHTML() {
     // The promo film draws its own phone and headlines, so the page adds no frame around it.
-    return '<figure class="home-mock"><div class="mock-phone" role="button" tabindex="0" aria-label="Watch the demo larger">' +
+    return '<figure class="home-mock"><figcaption class="mock-label">How it works <span>· 30 sec</span></figcaption><div class="mock-phone" role="button" tabindex="0" aria-label="Watch the demo larger">' +
       '<video class="mock-video" src="img/promo.mp4" poster="img/promo-poster.jpg" muted loop playsinline autoplay preload="metadata" ' +
         'aria-label="OurStop in 30 seconds: friends add where they\'re coming from, OurStop picks the fair subway stop, everyone swipes, it\'s a match, and the plan is locked in"></video>' +
       '<span class="mock-zoom" aria-hidden="true">' + icon('arrow', 'sm') + 'Watch larger</span>' +
