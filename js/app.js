@@ -364,7 +364,7 @@
   function homeMockHTML() {
     // The promo film draws its own phone and headlines, so the page adds no frame around it.
     return '<figure class="home-mock"><div class="mock-phone">' +
-      '<video class="mock-video" src="img/demo.mp4" poster="img/demo-poster.jpg" muted loop playsinline autoplay preload="metadata" ' +
+      '<video class="mock-video" src="img/promo.mp4" poster="img/promo-poster.jpg" muted loop playsinline autoplay preload="metadata" ' +
         'aria-label="OurStop in 30 seconds: friends add where they\'re coming from, OurStop picks the fair subway stop, everyone swipes, it\'s a match, and the plan is locked in"></video>' +
       '</div></figure>';
   }

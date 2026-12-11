@@ -4,7 +4,9 @@
  *   rewrites VERSION (git short sha or timestamp) and SHELL (from the files on
  *   disk) in dist/sw.js, so every deploy installs a new worker and drops the
  *   old cache. The values below are the dev fallback for serving the repo.
- * - Shell and other same-origin files: stale-while-revalidate.
+ * - index.html, js/*, css/*: network-first (3.5 s), cached copy when offline, so a
+ *   deploy shows up on the very next load and old code never meets new assets.
+ * - Other same-origin files (vendor, data, icons): stale-while-revalidate.
  * - data/places/*, data/fun/*: network-first, cached copy when offline.
  * - img/p/* (mirrored place photos): left to the browser's HTTP cache.
  * - api/*, non-GET and cross-origin requests (tiles, Supabase, fonts, photos):
@@ -62,6 +64,22 @@ async function networkFirst(req) {
   }
 }
 
+async function networkFirstShell(req, key) {
+  const cache = await caches.open(SHELL_CACHE);
+  try {
+    const res = await Promise.race([
+      fetch(req),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3500)),
+    ]);
+    if (res.ok && res.type === 'basic') cache.put(key, res.clone()).catch(() => {});
+    return res;
+  } catch (e) {
+    const hit = await cache.match(key, { ignoreSearch: true });
+    if (hit) return hit;
+    return fetch(req);
+  }
+}
+
 async function staleWhileRevalidate(event, req, key) {
   const cache = await caches.open(SHELL_CACHE);
   const hit = await cache.match(key, { ignoreSearch: true });
@@ -92,7 +110,11 @@ self.addEventListener('fetch', (event) => {
   if (req.mode === 'navigate') {
     // Every route is a hash on index.html; other pages (robots.txt, ...) go to the network.
     if (path !== '' && path !== 'index.html') return;
-    event.respondWith(staleWhileRevalidate(event, req, 'index.html'));
+    event.respondWith(networkFirstShell(req, 'index.html'));
+    return;
+  }
+  if (path.startsWith('js/') || path.startsWith('css/')) {
+    event.respondWith(networkFirstShell(req, req));
     return;
   }
   event.respondWith(staleWhileRevalidate(event, req, req));
