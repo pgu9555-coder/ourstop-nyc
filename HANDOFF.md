@@ -1,5 +1,6 @@
 # OurStop（原 Pintu NYC）交接说明（给接手的 Claude）
 
+> 2026-12-11: 首页视频是 img/promo.mp4（竖版宣传片，素材与合成脚本在会话 scratchpad，未入库）；img/demo.mp4 只为旧缓存页面保留，可在 2027-01 后删除。sw.js 对 index.html/js/css 改为 network-first。
 > 2026-12-10: GitHub 仓库已改名为 pgu9555-coder/ourstop-nyc 并公开；旧地址自动跳转。
 > 2026-12-10 产品名由 Pintu 改名为 **OurStop**（仅用户可见文案、图标、分享图）。内部键保持旧前缀：localStorage `pintu_*`、`window.Pintu*`、Supabase 表/函数、Vercel 项目与域名 pintu-nyc.vercel.app都没改（GitHub 仓库后来已改名，见上一行）。
 
