@@ -1022,7 +1022,7 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
 .vp-text { font-weight: 600; color: var(--ink-soft); min-width: 0; }
 
 /* Filter strip: active filter + Filters button, one row, scrolls sideways if it must */
-.filter-bar { display: flex; align-items: center; gap: 8px; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+.filter-bar { display: flex; align-items: center; gap: 8px; margin: -4px -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
 .filter-bar::-webkit-scrollbar { display: none; }
 .filter-bar .chip { height: 36px; min-height: 36px; flex: none; padding: 0 14px; font-size: 13px; white-space: nowrap; }
 .filter-bar .filter-now { background: var(--green); border-color: var(--green); color: var(--card); cursor: default; }
@@ -1052,11 +1052,13 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
 
 /* The card: full photo, rounded, text on a bottom gradient */
 .deck { width: 100%; max-width: 420px; margin: 0 auto; }
-.stack-wrap { width: 100%; }
+.stack-wrap { width: 100%; padding-bottom: 14px; }
+.stack-back.b2 { bottom: 14px; }
+.stack-back.b1 { bottom: 7px; }
 .stack-back { border-radius: 24px; }
 .venue-card {
-  position: relative; display: block; height: clamp(420px, 62vh, 560px); height: clamp(420px, 62dvh, 560px);
-  margin-top: 16px; padding: 0; border: 0; border-radius: 24px; overflow: hidden; background: var(--green-deep);
+  position: relative; display: block; height: clamp(300px, calc(100vh - 358px), 560px); height: clamp(300px, calc(100dvh - 358px), 560px);
+  margin-top: 8px; padding: 0; border: 0; border-radius: 24px; overflow: hidden; background: var(--green-deep);
   box-shadow: 0 18px 40px rgba(10, 43, 38, 0.22), 0 2px 6px rgba(10, 43, 38, 0.12); min-width: 0;
 }
 .venue-card .venue-art { position: absolute; inset: 0; height: auto; }
@@ -1087,7 +1089,7 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
 .venue-overlay .venue-tags .tag-liked .icon { fill: #fff; stroke: none; }
 
 /* Map / Website / Reserve: a row under the card */
-.venue-links { display: flex; gap: 8px; width: 100%; max-width: 420px; margin: 12px auto 0; }
+.venue-links { display: flex; gap: 8px; width: 100%; max-width: 420px; margin: 8px auto 0; }
 .venue-links a, .venue-links .btn {
   flex: 1 1 0; min-width: 0; height: 44px; min-height: 44px; padding: 0 8px; border: 1.5px solid var(--green);
   border-radius: var(--r-md); background: var(--card); color: var(--green); font-size: 13.5px; font-weight: 700;
@@ -1095,7 +1097,7 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
 }
 
 /* Controls: undo 44, pass 60, info 44, like 70 */
-.round-controls { gap: 16px; padding-top: 14px; max-width: 420px; margin: 0 auto; width: 100%; }
+.round-controls { gap: 16px; padding-top: 6px; max-width: 420px; margin: 0 auto; width: 100%; }
 .round-btn.undo { width: 44px; height: 44px; }
 .round-btn.skip { width: 60px; height: 60px; color: var(--ink-soft); }
 .round-btn.dice { width: 44px; height: 44px; }
