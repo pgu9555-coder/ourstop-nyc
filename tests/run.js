@@ -521,6 +521,21 @@ test('retail names are kept out of Café & Dessert only', () => {
   assert(!P.isRetail({ name: 'Cafe Reggio', group: 'cafe' }));
 });
 
+// --- ledger v2 summary helpers ---------------------------------------------------
+test('ledger v2: balances of the trip fixture sum to 0 and each chip reads right', () => {
+  const r = Split.settle(trip, [M, D, A, L]);
+  assert.strictEqual(Object.values(r.balances).reduce((a, b) => a + b, 0), 0);
+  assert.strictEqual(Split.signedMoney(r.balances[M]), '+$115.80');
+  assert.strictEqual(Split.signedMoney(r.balances[D]), '\u2212$10.60');
+  assert.strictEqual(Split.signedMoney(0), '$0.00');
+});
+test('ledger v2: your line in the summary', () => {
+  assert.deepStrictEqual(Split.youLine(1379), { tone: 'in', text: "You're owed $13.79" });
+  assert.deepStrictEqual(Split.youLine(-4137), { tone: 'out', text: 'You owe $41.37' });
+  assert.deepStrictEqual(Split.youLine(0), { tone: 'even', text: "You're all square" });
+  assert.strictEqual(Split.youLine(null), null, 'no claimed person on this device');
+});
+
 // --- ledger origin and merge ----------------------------------------------------
 test('originOf: ledger kind and legacy rooms', () => {
   assert.strictEqual(Split.originOf(null), null);

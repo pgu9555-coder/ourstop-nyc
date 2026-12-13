@@ -239,9 +239,25 @@
   }
   var money_ = money;
 
+  /** Signed balance for a chip: '+$124.11' (owed), '\u2212$59.45' (owes), '$0.00' (square). */
+  function signedMoney(cents) {
+    if (!cents) return money(0);
+    return (cents > 0 ? '+' : '\u2212') + money(Math.abs(cents));
+  }
+
+  /** "You" line for the ledger summary from your net (cents: + owed, - owe). null net = no person
+   *  claimed on this device. tone: in | out | even, for the colours. */
+  function youLine(net) {
+    if (net == null) return null;
+    if (net > 0) return { tone: 'in', text: 'You\'re owed ' + money(net) };
+    if (net < 0) return { tone: 'out', text: 'You owe ' + money(-net) };
+    return { tone: 'even', text: 'You\'re all square' };
+  }
+
   var api = { NYC_TAX: NYC_TAX, allocate: allocate, expenseTotal: expenseTotal, settle: settle,
     originOf: originOf, mergeLedger: mergeLedger,
-    money: money, parseMoney: parseMoney, parseTipPct: parseTipPct, venmoLink: venmoLink,
+    money: money, signedMoney: signedMoney, youLine: youLine,
+    parseMoney: parseMoney, parseTipPct: parseTipPct, venmoLink: venmoLink,
     roomVenue: roomVenue, tripSummary: tripSummary, tripStatus: tripStatus };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PintuSplit = api;

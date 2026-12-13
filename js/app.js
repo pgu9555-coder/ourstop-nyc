@@ -2520,7 +2520,9 @@
       '<input class="input" name="name" maxlength="40" placeholder="Add a name" autocomplete="off" required></label>' +
       '<button class="btn btn-primary" type="submit">Add</button></form>';
     } else if (tab === 'expenses') {
-      body = '<div class="list-card">' + (L.expenses.length ? L.expenses.map(function (e, i) {
+      var taxNote = L.expenses.some(function (e) { return e.taxTip; }) ? 'incl. ' + Split.NYC_TAX + '% NYC tax + tip' : '';
+      body = '<div class="sec-head"><span>Expenses</span>' + (taxNote ? '<span class="sec-note">' + taxNote + '</span>' : '') + '</div>' +
+      '<div class="list-card">' + (L.expenses.length ? L.expenses.map(function (e, i) {
         var total = Split.expenseTotal(e), n = (e.among || []).length;
         var tones = ['coral', 'blue', 'gold', 'pink'], orphan = r.orphaned.indexOf(e.id) >= 0;
         return '<button class="exp-row" type="button" data-act="edit-expense" data-id="' + esc(e.id) + '">' +
@@ -2531,11 +2533,7 @@
           (orphan ? '<span class="s" style="color:var(--coral-ink)">Someone on this left the trip — tap to fix</span>' : '') + '</span>' +
           '<span class="amt">' + Split.money(total) + '</span></button>';
       }).join('') : '<div class="empty">No expenses yet. Add one as you pay.</div>') + '</div>' +
-      '<button class="add-dash" type="button" data-act="add-expense">+ Add expense</button>' +
-      (r.transfers.length
-        ? '<button class="settle-link" type="button" data-act="ledger-tab" data-t="settle">' +
-          (allPaid(r, L) ? 'All settled 🎉' : r.transfers.length + ' payment' + (r.transfers.length === 1 ? '' : 's') + ' to settle') +
-          '<span>Settle up →</span></button>' : '');
+      '';
     } else {
       var done = allPaid(r, L);
       body = settleExtrasHTML(r, L) + settlePanelHTML(r, people, done) + (done ? '' : '<div class="list-card">' + people.map(function (p, i) {
@@ -2551,18 +2549,34 @@
     }
 
     var back = isLedgerRoom() ? '#/' : '#/r/' + esc(S.code) + (room.meet ? '/spots' : '');
-    show('<main class="screen">' + topbar('Trip ledger', back, share) +
-      '<div class="content">' +
-      '<section class="panel ledger-head" style="padding:16px">' +
-        '<span class="tile pink lg">' + icon('receipt') + '</span>' +
-        '<div class="txt"><h2 class="heading-md">' + esc(room.name) + '</h2>' +
-        '<span>' + people.length + ' people · ' + L.expenses.length + ' expense' + (L.expenses.length === 1 ? '' : 's') + ' · room <span class="num">' + esc(S.code) + '</span></span></div>' +
-        '<div class="total"><div class="v num">' + Split.money(r.total) + '</div><div class="k">total</div></div>' +
-      '</section>' +
+    // Summary first: total, then your own balance (from split.js), then everyone's balance.
+    var myNet = S.me && people.some(function (p) { return p.id === S.me; }) ? (r.balances[S.me] || 0) : null;
+    var you = Split.youLine(myNet);
+    var summary = '<section class="ledger-sum" aria-label="Ledger summary">' +
+      '<div class="ls-kicker">' + esc(room.name) + ' · ' + people.length + ' people</div>' +
+      '<div class="ls-total num">' + Split.money(r.total) + '</div>' +
+      (you ? '<div class="ls-pill ' + you.tone + '">' + esc(you.text) + '</div>'
+           : '<div class="ls-hint">Pick who you are to see your balance</div>') +
+      '</section>';
+    var strip = people.length ? '<div class="bal-strip" aria-label="Balances">' + people.map(function (p, i) {
+      var net = r.balances[p.id] || 0, cls = net > 0 ? 'in' : net < 0 ? 'out' : 'even';
+      var first = p.id === S.me ? 'You' : ((p.name || '').trim().split(/\s+/)[0] || 'Someone');
+      return '<button type="button" class="bal-chip" data-act="ledger-tab" data-t="settle">' + avatar(p, i, 'xl') +
+        '<span class="bc-name">' + esc(first) + '</span>' +
+        '<span class="bc-net num ' + cls + '">' + Split.signedMoney(net) + '</span></button>';
+    }).join('') + '</div>' : '';
+    // Sticky actions: Add expense and Settle up. Settle up carries the number of payments still to make.
+    var nPay = r.transfers.length;
+    var bar = '<nav class="ledger-bar" aria-label="Ledger actions"><div class="lb-in">' +
+      '<button class="lb-btn lb-add" type="button" data-act="add-expense">+ Add expense</button>' +
+      '<button class="lb-btn lb-settle' + (nPay ? '' : ' is-quiet') + '" type="button" data-act="ledger-tab" data-t="settle">' +
+      (nPay ? 'Settle up · ' + nPay : 'All settled') + '</button></div></nav>';
+    show('<main class="screen ledger-v2">' + topbar('Trip ledger', back, share) +
+      '<div class="content">' + summary + strip +
       (S.me ? '' : joinAsHTML()) +
       '<div class="seg-tabs" role="tablist" aria-label="Ledger sections">' + tabBtns + '</div>' +
       '<div id="ledgerBody" role="tabpanel" aria-labelledby="tab-' + tab + '">' + body + '</div>' +
-      '</div></main>');
+      '</div>' + bar + '</main>');
     if (S.handoff === S.code) { S.handoff = null; matchHandoff(); }
   }
 
