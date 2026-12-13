@@ -9,6 +9,7 @@
  * - Other same-origin files (vendor, data, icons): stale-while-revalidate.
  * - data/places/*, data/fun/*: network-first, cached copy when offline.
  * - img/p/* (mirrored place photos): left to the browser's HTTP cache.
+ * - /r/CODE navigations: network first (api/r.js), cached app shell when offline.
  * - api/*, non-GET and cross-origin requests (tiles, Supabase, fonts, photos):
  *   never touched, never cached.
  * - When a new version activates over an old one, every open page gets
@@ -94,6 +95,17 @@ async function staleWhileRevalidate(event, req, key) {
   return fresh;
 }
 
+// Never stored under 'index.html': the function's room page would replace the app shell in the cache.
+async function roomNavigation(req) {
+  try {
+    return await fetch(req);
+  } catch (e) {
+    const hit = await (await caches.open(SHELL_CACHE)).match('index.html', { ignoreSearch: true });
+    if (hit) return hit;
+    throw e;
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -105,6 +117,12 @@ self.addEventListener('fetch', (event) => {
   if (path.endsWith('.mp4')) return;                          // video: Safari needs the network's range responses
   if (path.startsWith('data/places/') || path.startsWith('data/fun/')) {
     event.respondWith(networkFirst(req));
+    return;
+  }
+  if (req.mode === 'navigate' && path.startsWith('r/')) {
+    // Room links (/r/CODE): always the network, so api/r.js adds the room's preview tags.
+    // Offline, the cached app shell opens the room from the URL.
+    event.respondWith(roomNavigation(req));
     return;
   }
   if (req.mode === 'navigate') {

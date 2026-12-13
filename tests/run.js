@@ -885,6 +885,113 @@ testAsync('CloudStore.subscribe: bursts of "changed" collapse to a leading + one
   assert.strictEqual(n, 3, 'nothing fires after unsubscribe');
 });
 
+// --- room path links: api/r.js ----------------------------------------------
+const roomApi = require('../api/r.js');
+const H = roomApi.helpers;
+const SAMPLE = '<html><head><title>OurStop — x</title>\n<meta property="og:title" content="OurStop — x">\n<meta property="og:description" content="old">\n<meta property="og:url" content="https://pintu-nyc.vercel.app/">\n<meta name="twitter:title" content="OurStop — x">\n<meta name="twitter:description" content="old">\n</head><body></body></html>';
+const metaOf = (html, key) => { const m = new RegExp('<meta\\s+(?:property|name)="' + key + '"\\s+content="([^"]*)"').exec(html); return m && H.unescape(m[1]); };
+
+test('room codes: 6-10 letters/digits, case-insensitive, nothing else', () => {
+  assert.strictEqual(H.validCode('abc123'), 'ABC123');
+  assert.strictEqual(H.validCode('ABCDEFGHJK'), 'ABCDEFGHJK');
+  assert.strictEqual(H.validCode('ABCDE'), '', 'too short');
+  assert.strictEqual(H.validCode('ABCDEFGHJKL'), '', 'too long');
+  assert.strictEqual(H.validCode('ABC-12'), '', 'punctuation');
+  assert.strictEqual(H.validCode('ABC/../'), '', 'path traversal');
+  assert.strictEqual(H.validCode(undefined), '');
+});
+test('escape covers < > & " \'', () => {
+  assert.strictEqual(H.esc(`<script>"&'</script>`), '&lt;script&gt;&quot;&amp;&#39;&lt;/script&gt;');
+});
+test('buildMeta replaces title, og:* and twitter:* and escapes values', () => {
+  const out = H.buildMeta(SAMPLE, { title: 'A & <b> · OurStop', description: 'say "hi"', url: 'https://x.test/r/ABCDEF' });
+  assert(out.includes('<title>A &amp; &lt;b&gt; · OurStop</title>'), out);
+  assert.strictEqual(metaOf(out, 'og:title'), 'A & <b> · OurStop');
+  assert.strictEqual(metaOf(out, 'og:description'), 'say "hi"');
+  assert.strictEqual(metaOf(out, 'og:url'), 'https://x.test/r/ABCDEF');
+  assert.strictEqual(metaOf(out, 'twitter:title'), 'A & <b> · OurStop');
+  assert.strictEqual(metaOf(out, 'twitter:description'), 'say "hi"');
+  assert(!out.includes('<b>'), 'no raw markup from room text');
+});
+test('previewText: host first name, headcount, no sentence for a missing host', () => {
+  const p = H.previewText({ name: "Alex's meetup" }, [{ name: 'Alex Kim' }, { name: 'Bo' }]);
+  assert.strictEqual(p.title, "Alex's meetup · OurStop");
+  assert(p.description.includes('Alex wants to find a fair place to meet.'), p.description);
+  assert(p.description.includes('2 friends are in'), p.description);
+  assert(H.previewText({ name: 'X' }, [{ name: 'Solo' }]).description.includes('1 friend is in'));
+  assert(H.previewText({ name: 'X' }, []).description.startsWith('Find a fair place to meet.'));
+});
+
+function fakeRes() {
+  return { statusCode: 200, headers: {}, body: undefined, ended: false,
+    setHeader(k, v) { this.headers[k.toLowerCase()] = v; },
+    status(c) { this.statusCode = c; return this; },
+    send(b) { this.body = b; this.ended = true; return this; },
+    end(b) { if (b !== undefined) this.body = b; this.ended = true; return this; } };
+}
+async function withFetch(stub, fn) {
+  const real = global.fetch;
+  global.fetch = stub;
+  try { await fn(); } finally { global.fetch = real; }
+}
+const indexStub = async (url) => {
+  if (String(url).endsWith('/index.html')) return new Response(SAMPLE, { status: 200 });
+  throw new Error('unexpected ' + url);
+};
+const req = (code, host = 'pintu-nyc.vercel.app') => ({ query: { code }, headers: { host } });
+
+testAsync('api/r: room found -> 200 with room preview tags', async () => {
+  let rpcBody = null;
+  await withFetch(async (url, opts) => {
+    if (String(url).includes('/rest/v1/rpc/get_room')) {
+      rpcBody = JSON.parse(opts.body);
+      assert(opts.headers.Authorization.startsWith('Bearer '), 'anon key sent as bearer');
+      return new Response(JSON.stringify({ room: { name: "Alex's meetup" }, people: [{ name: 'Alex' }, { name: 'Bo' }], votes: [] }), { status: 200 });
+    }
+    return indexStub(url);
+  }, async () => {
+    const res = fakeRes();
+    await roomApi(req('abcdef1234'), res);
+    assert.strictEqual(res.statusCode, 200);
+    assert.strictEqual(res.headers['content-type'], 'text/html; charset=utf-8');
+    assert.strictEqual(res.headers['cache-control'], 'public, s-maxage=60, stale-while-revalidate=300');
+    assert.deepStrictEqual(rpcBody, { p_code: 'ABCDEF1234' });
+    assert.strictEqual(metaOf(res.body, 'og:title'), "Alex's meetup · OurStop");
+    assert(metaOf(res.body, 'og:description').includes('2 friends are in'));
+    assert.strictEqual(metaOf(res.body, 'og:url'), 'https://pintu-nyc.vercel.app/r/ABCDEF1234');
+    assert(res.body.includes('<base href="/">'), 'relative assets resolve from the root');
+  });
+});
+testAsync('api/r: invalid code -> plain index, no room lookup', async () => {
+  let calls = 0;
+  await withFetch(async (url) => { calls++; return indexStub(url); }, async () => {
+    const res = fakeRes();
+    await roomApi(req('nope!'), res);
+    assert.strictEqual(res.statusCode, 200);
+    assert.strictEqual(calls, 1, 'only index.html fetched');
+    assert.strictEqual(metaOf(res.body, 'og:title'), 'OurStop — x');
+  });
+});
+testAsync('api/r: room fetch throws -> plain index', async () => {
+  await withFetch(async (url) => {
+    if (String(url).includes('get_room')) throw new Error('network down');
+    return indexStub(url);
+  }, async () => {
+    const res = fakeRes();
+    await roomApi(req('ABCDEF1234'), res);
+    assert.strictEqual(res.statusCode, 200);
+    assert.strictEqual(metaOf(res.body, 'og:title'), 'OurStop — x');
+  });
+});
+testAsync('api/r: index unreachable -> 302 to the hash route', async () => {
+  await withFetch(async () => { throw new Error('down'); }, async () => {
+    const res = fakeRes();
+    await roomApi(req('ABCDEF1234'), res);
+    assert.strictEqual(res.statusCode, 302);
+    assert.strictEqual(res.headers.location, '/#/r/ABCDEF1234');
+  });
+});
+
 // Sync tests above; async ones (store round-trips) run last, then the verdict.
 (async () => {
   for (const [name, fn] of asyncTests) {

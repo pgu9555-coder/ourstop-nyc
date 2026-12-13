@@ -962,6 +962,7 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
 .inv-faces .avatar:first-child { margin-left: 0; }
 .inv-count { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
 .inv-title { margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700; color: #0F3D36; letter-spacing: -0.01em; }
+.inv-near { margin: 6px 0 0; font-size: 13px; color: var(--ink-soft); }
 .inv-lead { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--ink-soft); }
 .inv-join { display: flex; flex-direction: column; gap: 10px; margin: 0; }
 .inv-join .input { min-height: 44px; }
