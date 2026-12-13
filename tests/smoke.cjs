@@ -68,14 +68,15 @@ async function main() {
     await p.locator('.lock-sheet').waitFor({ timeout: 5000 });
     console.log('ok   Go here -> when sheet');
     await click(p, '.lock-sheet button', /Lock in/);
-    await p.locator('a, button').filter({ hasText: /Share plan/ }).first().waitFor({ timeout: 5000 });
-    console.log('ok   Lock in -> plan card');
-    await click(p, 'a, button', /Split the bill/);
+    await p.locator('.ticket').waitFor({ timeout: 5000 });
+    await p.locator('button, a').filter({ hasText: /Share the plan/ }).first().waitFor({ timeout: 5000 });
+    console.log('ok   Lock in -> plan ticket');
+    await click(p, '.ticket-tile', /Split bill/);
     await p.locator('.exp-row').first().waitFor({ timeout: 5000 });
     await sleep(500);
     const expenses = await p.locator('.exp-row').count();
     assert.strictEqual(expenses, 3, 'demo ledger expenses');
-    console.log('ok   Split the bill -> ledger with 3 expenses');
+    console.log('ok   Split bill (ticket) -> ledger with 3 expenses');
     await p.context().close();
 
     // --- local mode: create a meetup, add an origin ------------------------------

@@ -40,7 +40,7 @@
     route: null, code: null, data: null, me: null, unsub: null, dirty: false, tripFilter: 'all',
     map: null, optionsKey: '', options: [], optionsPeople: [], addingFriend: false, originHits: {},
     venueKind: 'food', venueRadius: 600, venues: {}, venueLoading: false, venueError: '', pickId: null, foodFilter: 'all',
-    whenOpen: false, planSeen: {},
+    whenOpen: false, planSeen: {}, planPeek: false,
   };
 
   // ------------------------------------------------------------ icons (copied from the mockups)
@@ -60,6 +60,7 @@
     check: '<path d="M5 12l5 5 9-10"/>',
     share: '<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
     heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
     x: '<path d="M6 6l12 12M18 6L6 18"/>',
     dice: '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2"/><circle cx="15" cy="15" r="1.2"/><circle cx="15" cy="9" r="1.2"/><circle cx="9" cy="15" r="1.2"/>',
@@ -810,6 +811,7 @@
     if (!S.data || !S.code) return;
     if (isBusy()) { S.dirty = true; return; }
     if (S.route !== 'food') S.filtersOpen = false;   // the sheet belongs to the Pick a spot screen
+    if (S.route !== 'food') S.planPeek = false;      // "See other places" lasts while on that screen
     S.dirty = false;
     noteTripSummary(S.code, S.data, S.me);   // keeps the My trips status current
     var R = {
@@ -1470,11 +1472,12 @@
     var dest = p.address ? p.name + ', ' + p.address + ', New York' : p.lat + ',' + p.lon;
     return 'https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=' + encodeURIComponent(dest);
   }
-  function planCardHTML() {
-    var plan = currentPlan();
-    if (!plan) return '';
-    var meet = S.data.room.meet, w = planWhen(), idx = stationIdx[meet.station];
-    var trips = idx !== undefined && subway ? tripsTo(idx) : null, res = reserveLink(plan);
+  // Everyone's trip to the stop: one row per person, with line bullets and minutes.
+  function planTripsFor(meet) {
+    var idx = stationIdx[meet.station];
+    return idx !== undefined && subway ? tripsTo(idx) : null;
+  }
+  function routeRowsHTML(meet, trips) {
     var rows = peopleList().map(function (p, i) {
       var k = trips ? trips.ids.indexOf(p.id) : -1;
       return '<li class="plan-row">' + avatar(p, i, 'xs') + '<span class="nm">' + esc(p.name) + (p.id === S.me ? '<span class="tag-you">You</span>' : '') + '</span>' +
@@ -1484,11 +1487,18 @@
             ? '<a class="nostart-add" href="#/r/' + esc(S.code) + '" data-act="add-origin">Add where you\'re coming from</a>'
             : '<span class="caption nostart">— no starting point</span>') + '</li>';
     }).join('');
+    return '<ul class="plan-rows" aria-label="Everyone\'s trip to ' + esc(meet.name) + '">' + rows + '</ul>';
+  }
+  function planCardHTML() {
+    var plan = currentPlan();
+    if (!plan) return '';
+    var meet = S.data.room.meet, w = planWhen(), res = reserveLink(plan);
+    var rowsHTML = routeRowsHTML(meet, planTripsFor(meet));
     return '<section class="plan-card" aria-labelledby="planTitle">' +
       '<div class="plan-eyebrow">' + icon('check', 'sm') + esc(w.eyebrow) + '</div>' +
       '<h2 class="plan-title" id="planTitle" tabindex="-1"><span class="num">' + esc(w.head) + '</span> · ' + esc(plan.name) + ' · ' + esc(meet.name) + '</h2>' +
       (plan.address ? '<div class="plan-addr">' + icon('pin', 'sm') + esc(plan.address) + '</div>' : '') +
-      '<ul class="plan-rows" aria-label="Everyone\'s trip to ' + esc(meet.name) + '">' + rows + '</ul>' +
+      rowsHTML +
       '<div class="plan-actions">' +
         '<button class="btn btn-primary btn-block" type="button" data-act="share-plan">' + icon('share', 'sm') + 'Share plan</button>' +
         '<div class="plan-links">' +
@@ -1499,6 +1509,49 @@
         '</div>' +
         '<button class="plan-change" type="button" data-act="unlock-plan">Change plan</button>' +
       '</div></section>';
+  }
+  // The locked plan as a ticket (food screen, once a plan exists): photo hero, time, everyone's
+  // route, quick actions, and a sticky footer. "See other places" (S.planPeek) shows the deck instead.
+  function renderTicket(meet) {
+    var plan = currentPlan(), w = planWhen();
+    var head = topbar('Pick a spot', roomHeaderBack('/spots'), '<span class="slot"></span>');
+    var v = findVenue(plan.venueId) || { id: plan.venueId, name: plan.name, cuisine: plan.cuisine, address: plan.address, lat: plan.lat, lon: plan.lon };
+    var tally = voteTally(), voters = roomVoters().length, liked = tally[plan.venueId];
+    var pill = liked && liked.yes.length && voters ? 'It\'s a match · ' + liked.yes.length + ' of ' + voters : 'Locked in';
+    var trips = planTripsFor(meet), people = peopleList();
+    // How far apart people are: the longest trip minus the shortest, once two or more have times.
+    var ms = [];
+    if (trips) people.forEach(function (p) { var k = trips.ids.indexOf(p.id); if (k >= 0) ms.push(mins(trips.times[k])); });
+    var spread = ms.length >= 2 ? Math.max.apply(null, ms) - Math.min.apply(null, ms) : null;
+    var res = reserveLink(plan), meetingAt = Plan.meetingAt(plan);
+    var addr = (plan.address ? esc(plan.address) + ' · ' : '') + 'near ' + esc(meet.name);
+    var tiles = '<a class="ticket-tile" href="' + esc(directionsLink(plan)) + '" target="_blank" rel="noopener">' + icon('route') + '<span>Directions</span></a>' +
+      '<a class="ticket-tile" data-act="match-split" href="' + ledgerHref() + '">' + icon('dollar') + '<span>Split bill</span></a>' +
+      (meetingAt ? '<button class="ticket-tile" type="button" data-act="add-calendar">' + icon('cal') + '<span>Calendar</span></button>' : '');
+    var n = people.length;
+    show('<main class="screen plan-screen">' + head +
+      '<div class="content plan-ticket">' +
+        '<div class="plan-hero">' + venueArtOpen(v) + '</div><span class="plan-pill">' + esc(pill) + '</span></div>' +
+        '<section class="ticket" aria-label="Plan ticket">' +
+          '<div class="ticket-top"><span class="ticket-when">' + esc(w.timed ? w.head : 'Leaving now') + '</span>' +
+            '<span class="ticket-ppl num">' + n + (n === 1 ? ' person' : ' people') + '</span></div>' +
+          '<h2 class="ticket-name" id="planTitle" tabindex="-1">' + esc(plan.name) + '</h2>' +
+          '<div class="ticket-addr">' + addr + '</div>' +
+          (res ? '<a class="ticket-web" href="' + esc(res.href) + '" target="_blank" rel="noopener">' + esc(res.label) + '</a>' : '') +
+          (spread !== null ? '<div class="ticket-spread">' + icon('clock', 'sm') + 'Everyone arrives within ' + spread + (spread === 1 ? ' minute' : ' minutes') + '</div>' : '') +
+          routeRowsHTML(meet, trips) +
+        '</section>' +
+        '<div class="ticket-tiles" style="grid-template-columns:repeat(' + (meetingAt ? 3 : 2) + ',1fr)">' + tiles + '</div>' +
+      '</div>' +
+      '<div class="plan-foot"><div class="plan-foot-in">' +
+        '<button class="btn btn-primary btn-block plan-share" type="button" data-act="share-plan">' + icon('share', 'sm') + 'Share the plan</button>' +
+        '<div class="plan-foot-links">' +
+          '<button class="plan-change" type="button" data-act="unlock-plan">Change plan</button>' +
+          '<button class="plan-change" type="button" data-act="plan-peek">See other places</button>' +
+        '</div>' +
+      '</div></div>' +
+    '</main>');
+    fillGooglePhotos();
   }
   // ------------------------------------------------------------ lock sheet ("Go here" asks when)
   // S.lock = {code, id, day: 0 Tonight | 1 Tomorrow | 2-4 next weekdays | 'date', date, time: 'HH:MM',
@@ -1636,7 +1689,7 @@
     var next = Object.assign({}, base, { plan: Plan.planFrom(v, S.me, at) });
     S.planSeen[code] = planStamp(next.plan);
     S.data.room.meet = next;   // optimistic
-    S.celebrate = null;
+    S.celebrate = null; S.planPeek = false;
     render();
     var h = $('#planTitle');
     if (h) h.focus();
@@ -1650,7 +1703,7 @@
     if (!confirm('Change the plan? ' + cur.name + ' will be unlocked for everyone.')) return;
     var next = Object.assign({}, meet);
     delete next.plan;
-    S.data.room.meet = next;
+    S.data.room.meet = next; S.planPeek = false;
     render();
     var h = $app.querySelector('main h1');
     if (h) { h.tabIndex = -1; h.focus(); }
@@ -1787,7 +1840,7 @@
   }
   function fillGooglePhotos() {
     if (!googlePhotosOn()) return;
-    var art = $app.querySelector('.venue-card .venue-art[data-gphoto]');
+    var art = $app.querySelector('.venue-card .venue-art[data-gphoto], .plan-hero .venue-art[data-gphoto]');
     if (!art || gphotoAsked >= 60) return;
     var id = art.getAttribute('data-gphoto');
     S.gphoto = S.gphoto || {};
@@ -2002,6 +2055,8 @@
     if (!list && !S.venueLoading && !S.venueError) loadVenues(key, meet);
 
     if (list && S.me) seedDemoVotes(key, list, t);
+    // A locked plan shows the ticket alone; "See other places" (S.planPeek) brings back the deck.
+    if (currentPlan() && !S.planPeek) return renderTicket(meet);
     var tally = voteTally(), total = peopleList().length;
     var myVotes = {};
     (S.data.votes || []).forEach(function (v) { if (v.person_id === S.me) myVotes[v.venue_id] = v.vote; });
@@ -2104,7 +2159,8 @@
     if (!keepFocus && S.filtersOpen) keepFocus = '.filter-sheet .sheet-x';
     var wasOpen = !!$app.querySelector('.match-overlay');
     var sheet = S.filtersOpen ? filterSheetHTML(list, filter) : '';
-    show('<main class="screen">' + head + '<div class="content">' + planCardHTML() + voteProgressHTML(list) + filters + body +
+    var peekBack = S.planPeek && plan ? '<button class="plan-back" type="button" data-act="plan-back">Back to the plan</button>' : '';
+    show('<main class="screen">' + head + '<div class="content">' + peekBack + planCardHTML() + voteProgressHTML(list) + filters + body +
       '<h3 class="section-label" style="margin-top:6px">Group picks</h3>' + picksHTML + '</div></main>' +
       sheet + (celebrate ? matchCelebrationHTML(celebrate) : ''));
     if (celebrate) {
@@ -2890,6 +2946,8 @@
     'unlock-plan': function () { unlockPlan(); },
     'add-origin': function () { S.focusOrigin = S.me; },   // the link opens the room screen; renderWhere scrolls to my card
     'share-plan': function () { sharePlan(); },
+    'plan-peek': function () { S.planPeek = true; render(); },   // the deck, without unlocking the plan
+    'plan-back': function () { S.planPeek = false; render(); },
     'undo': function () { undoVote(); },
     'nudge': function (t) {
       var p = peopleList()[personIndex(t.dataset.id)];
