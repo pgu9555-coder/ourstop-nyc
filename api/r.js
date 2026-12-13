@@ -60,12 +60,15 @@ function buildMeta(html, meta) {
 }
 
 // Relative asset URLs (css/app.css, js/app.js) must resolve from the site root, not from /r/CODE.
+// The CSP has base-uri 'none', so a <base> tag is blocked: rewrite src/href to root-relative instead.
 // Room pages are private, so they also ask search engines not to index them.
+function rootRelative(html) {
+  return html.replace(/\b(src|href)="(?![a-z][a-z0-9+.-]*:|\/|#)([^"]+)"/gi, '$1="/$2"');
+}
 function withHead(html) {
-  let add = '';
-  if (!/<base\s/i.test(html)) add += '\n<base href="/">';
-  if (!/<meta\s+name="robots"/i.test(html)) add += '\n<meta name="robots" content="noindex, nofollow">';
-  return add ? html.replace(/<head>/i, '<head>' + add) : html;
+  let out = rootRelative(html);
+  if (!/<meta\s+name="robots"/i.test(out)) out = out.replace(/<head>/i, '<head>\n<meta name="robots" content="noindex, nofollow">');
+  return out;
 }
 
 async function timedFetch(url, init, ms) {

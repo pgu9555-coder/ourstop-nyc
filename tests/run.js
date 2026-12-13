@@ -959,7 +959,8 @@ testAsync('api/r: room found -> 200 with room preview tags', async () => {
     assert.strictEqual(metaOf(res.body, 'og:title'), "Alex's meetup · OurStop");
     assert(metaOf(res.body, 'og:description').includes('2 friends are in'));
     assert.strictEqual(metaOf(res.body, 'og:url'), 'https://pintu-nyc.vercel.app/r/ABCDEF1234');
-    assert(res.body.includes('<base href="/">'), 'relative assets resolve from the root');
+    assert(!res.body.includes('<base'), 'no <base> tag (the CSP has base-uri none)');
+    assert(!/(src|href)="(?![a-z][a-z0-9+.-]*:|\/|#)/i.test(res.body), 'every relative src/href is rewritten to start with /');
     assert.strictEqual(res.headers['x-robots-tag'], 'noindex, nofollow');
     assert(res.body.includes('<meta name="robots" content="noindex, nofollow">'), 'robots meta in head');
   });
