@@ -366,7 +366,7 @@
   function homeMockHTML() {
     // The promo film draws its own phone and headlines, so the page adds no frame around it.
     return '<figure class="home-mock"><figcaption class="mock-label">How it works <span>· 30 sec</span></figcaption><div class="mock-phone" role="button" tabindex="0" aria-label="Watch the demo larger">' +
-      '<video class="mock-video" src="img/promo.mp4" poster="img/promo-poster.jpg" muted loop playsinline autoplay preload="metadata" ' +
+      '<video class="mock-video" src="img/promo-720.mp4" poster="img/promo-poster.jpg" muted loop playsinline autoplay preload="metadata" ' +
         'aria-label="OurStop in 30 seconds: friends add where they\'re coming from, OurStop picks the fair subway stop, everyone swipes, it\'s a match, and the plan is locked in"></video>' +
       '<span class="mock-zoom" aria-hidden="true">' + icon('arrow', 'sm') + 'Watch larger</span>' +
       '</div></figure>';
@@ -393,7 +393,8 @@
   function homeDemoCardHTML() {
     return '<section class="panel demo-card" aria-labelledby="demoCardTitle">' +
       '<div class="demo-thumb" role="button" tabindex="0" aria-label="Watch the 30-second tour">' +
-        '<video class="mock-video" src="img/promo.mp4" poster="img/promo-poster.jpg" muted loop playsinline autoplay preload="metadata" aria-hidden="true"></video>' +
+        // A still frame only: the 2.8 MB film loads when they tap to watch, not on every phone visit.
+        '<img class="demo-thumb-img" src="img/promo-thumb.jpg" alt="" width="84" height="112" decoding="async">' +
         '<span class="demo-play" aria-hidden="true"></span></div>' +
       '<div class="demo-txt"><h2 class="heading-md" id="demoCardTitle">How it works</h2>' +
         '<p>A 30-second tour, from link to locked-in plan.</p>' +
@@ -410,6 +411,12 @@
   function startHomeVideo() {
     var watch = $app.querySelector('.demo-watch');
     if (watch) watch.addEventListener('click', openVideoModal);
+    // Phone card: the thumb is a still image, so only the tap/keyboard wiring applies.
+    var thumb = $app.querySelector('.demo-thumb');
+    if (thumb) {
+      thumb.addEventListener('click', openVideoModal);
+      thumb.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openVideoModal(); } });
+    }
     var v = $app.querySelector('.mock-video');
     if (!v) return;
     var box = v.parentNode;
