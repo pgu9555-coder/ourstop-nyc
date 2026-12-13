@@ -11,6 +11,13 @@
 (function () {
   'use strict';
 
+  // Path links (/r/CODE, what chat previews point to) open the same room as #/r/CODE.
+  // Runs before boot() starts the router.
+  (function () {
+    var m = /^\/r\/([A-Za-z0-9]{6,10})\/?$/.exec(location.pathname);
+    if (m) { try { history.replaceState(null, '', '/#/r/' + m[1].toUpperCase()); } catch (e) { /* no history API */ } }
+  })();
+
   var CFG = window.PINTU_CONFIG || {};
   var store = window.PintuStore.createStore(CFG);
   // Demo rooms (#/demo) always use a local store, so they work offline and never touch Supabase.
@@ -504,7 +511,8 @@
             ? '<b>Place photos:</b> most cards show a photo the restaurant published on its own website (or on OpenStreetMap / Wikimedia). OurStop copies it once a month, checks it with an automatic content filter, and serves a small copy from this site, so your phone never contacts the restaurant\'s website. Some other cards show a photo from Google Maps, looked up by OurStop\'s server from the place\'s name and location (nothing about you is sent); your phone loads that picture from Google, which can see your IP address.'
             : '<b>Place photos:</b> cards show a photo the restaurant published on its own website (or on OpenStreetMap / Wikimedia). OurStop copies it once a month, checks it with an automatic content filter, and serves a small copy from this site, so your phone never contacts the restaurant\'s website. Places without a photo show a drawing instead.'),
           '<b>Links:</b> booking sites, restaurant websites, Google Maps and Venmo open only when you tap them. Venmo links include the room name as the payment note. Those sites have their own privacy policies.',
-        ])) +
+        ]) +
+        '<p>When you share a room link, chat apps can show a preview with the room name, the host\'s first name and how many people joined — never anyone\'s starting point.</p>') +
       infoCard('Ads, analytics and cookies',
         '<p>OurStop has no ads, no analytics and no tracking scripts, and it sets no cookies. Like any website, your hosting provider may keep standard server logs, such as IP addresses.</p>') +
       infoCard('Deleting your data',
@@ -891,15 +899,24 @@
     }
   }
 
-  // First thing a friend sees on the invite link: who invited them, where, and who they are.
+  // First thing a friend sees on the invite link: who is already in, what OurStop does,
+  // the name form, a 30-second tour, and the privacy line.
   function inviteeHeaderHTML() {
-    var people = peopleList(), host = people[personIndex(roomHostId(S.data.room))] || people[0];
-    var meet = S.data.room.meet;
-    return '<section class="panel invitee" aria-labelledby="inviteeTitle">' +
-      '<div class="invitee-k">' + icon('people', 'sm') + 'You\'re invited</div>' +
-      '<h2 class="screen-title" id="inviteeTitle">' + esc(host ? host.name : 'A friend') + ' invited you to ' + esc(S.data.room.name) + '</h2>' +
-      (meet ? '<p class="invitee-meet">' + icon('pin', 'sm') + 'Meeting at <b>' + esc(meet.name) + '</b></p>' : '') +
-      joinAsHTML() + '</section>';
+    var people = peopleList(), host = people[0];
+    var hostName = host ? host.name : S.data.room.name;
+    var n = people.length;
+    return '<section class="panel invitee inv-card" aria-labelledby="inviteeTitle">' +
+      '<div class="inv-who"><div class="inv-faces">' + people.map(function (p, i) { return avatar(p, i, 'lg'); }).join('') + '</div>' +
+        '<span class="inv-count">' + n + (n === 1 ? ' friend is in' : ' friends are in') + '</span></div>' +
+      '<h2 class="inv-title" id="inviteeTitle">' + esc(hostName) + ' wants to find a fair place for everyone to meet.</h2>' +
+      (S.data.room.meet && S.data.room.meet.name ? '<p class="inv-near">Meeting near ' + esc(S.data.room.meet.name) + '</p>' : '') +
+      '<p class="inv-lead">Add where you\'re coming from. OurStop picks the subway stop where nobody\'s trip is long. No sign-up, takes 20 seconds.</p>' +
+      joinAsHTML() +
+      '<button type="button" class="inv-tour" data-act="invitee-tour">' +
+        '<span class="inv-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></span>' +
+        '<span class="inv-tour-txt"><b>New to OurStop?</b><span>Watch the 30-second tour</span></span></button>' +
+      '<p class="inv-foot">Only this room can see your starting point. Nothing is sold.</p>' +
+      '</section>';
   }
   // Once they have identified: "Meeting at <stop>" with a shortcut straight to swiping.
   function inviteeNextHTML() {
@@ -956,17 +973,17 @@
   // added them), so they can claim that name instead of adding a duplicate.
   function joinAsHTML() {
     var people = peopleList();
-    return '<form class="panel tight" id="joinAsForm" style="gap:10px">' +
-      '<div class="heading-sm">Who are you? Tap your name</div>' +
-      (people.length
-        ? '<div class="chip-row" role="group" aria-label="Pick your name">' + people.map(function (p) {
-            return '<button type="button" class="chip" data-act="claim-me" data-id="' + esc(p.id) + '">I\'m ' + esc(p.name) + '</button>';
-          }).join('') + '</div>' +
-          '<div class="caption">Someone else?</div>'
-        : '') +
+    return '<form class="inv-join" id="joinAsForm">' +
       '<div class="input-row"><label class="grow" style="display:block"><span class="sr">Your name</span>' +
       '<input class="input" name="name" maxlength="40" placeholder="Your name" autocomplete="given-name" required value="' + (people.length ? '' : esc(savedName())) + '"></label>' +
-      '<button class="btn btn-primary" type="submit">Join</button></div></form>';
+      '<button class="btn btn-primary" type="submit">Join</button></div>' +
+      (people.length
+        ? '<div class="inv-claim"><div class="caption">Already in the list? Tap your name</div>' +
+          '<div class="chip-row" role="group" aria-label="Pick your name">' + people.map(function (p) {
+            return '<button type="button" class="chip" data-act="claim-me" data-id="' + esc(p.id) + '">I\'m ' + esc(p.name) + '</button>';
+          }).join('') + '</div></div>'
+        : '') +
+      '</form>';
   }
 
   // Both are New York wall-clock {date, time}; compared as if UTC, so the zone cancels out.
@@ -2382,11 +2399,13 @@
 
   // ------------------------------------------------------------ invite
   function isLedgerRoom() { return !!S.data && billOrigin(S.data.room) === 'ledger'; }
-  function inviteUrl() { return roomUrl(S.code) + (isLedgerRoom() ? '/ledger' : ''); }
+  // Meetup invites use the path form (/r/CODE) so chat apps show the room's preview.
+  // The app lives at the site root. Ledger rooms keep their hash route.
+  function inviteUrl() { return isLedgerRoom() ? roomUrl(S.code) + '/ledger' : location.origin + '/r/' + S.code; }
   function inviteText() {
     return isLedgerRoom()
       ? 'Join "' + S.data.room.name + '" on OurStop — add what you paid and we\'ll work out who owes whom.'
-      : 'Join "' + S.data.room.name + '" on OurStop — add where you\'re coming from and we\'ll find the fair place to meet.';
+      : 'Where should we meet? Add your starting point on OurStop — 20 seconds, no sign-up.';
   }
   async function copyInvite(btn) {
     var url = inviteUrl();
@@ -2611,6 +2630,7 @@
       setMe(S.code, p.id); render(); refresh();
       afterClaim(p);
     },
+    'invitee-tour': function () { openVideoModal(); },
     'remove-person': async function (t) {
       var p = peopleList()[personIndex(t.dataset.id)];
       if (!p || !canRemove(p.id) || !confirm('Remove ' + p.name + ' from this meetup?')) return;

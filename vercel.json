@@ -6,6 +6,9 @@
       "excludeFiles": "{dist,data,design,vendor,img,scripts,supabase,tests,css,js}/**"
     }
   },
+  "rewrites": [
+    { "source": "/r/:code", "destination": "/api/r?code=:code" }
+  ],
   "headers": [
     {
       "source": "/(.*)",
