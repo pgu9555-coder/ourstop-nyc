@@ -42,6 +42,7 @@
     venueKind: 'food', venueRadius: 600, venues: {}, venueLoading: false, venueError: '', pickId: null, foodFilter: 'all',
     spotSort: 'fair', spotRowKey: '', spotLeft: 0,
     whenOpen: false, planSeen: {}, planPeek: false,
+    openPerson: null, sheetWhen: false,   // room screen: expanded person row (null = default), sheet's Leaving control
   };
 
   // ------------------------------------------------------------ icons (copied from the mockups)
@@ -257,6 +258,7 @@
     if (S.unsub) S.unsub();
     if (S.map) { S.map.remove(); S.map = null; }
     S.unsub = null; S.data = null; S.code = null; S.me = null; S.dirty = false; S.whenOpen = false;
+    S.openPerson = null; S.sheetWhen = false;
   }
 
   // ------------------------------------------------------------ shell
@@ -870,47 +872,100 @@
 
   function renderWhere() {
     var t = hangoutTime(), people = peopleList(), me = S.me;
-    var addingFriend = S.addingFriend, whenOpen = !!S.whenOpen;
+    var addingFriend = S.addingFriend;
     var invitee = !me && people.length > 0;   // opened the invite link, hasn't said who they are yet
+    var open = whereOpenId(), ready = people.filter(function (p) { return toSubwayOrigin(p.origin); }).length;
     var html = '<main class="screen">' + topbar('Find the middle', '#/meet', roomHeaderRight()) +
-      '<div class="content">' +
+      '<div class="content where-v2">' +
       (invitee ? inviteeHeaderHTML() : inviteeNextHTML()) +
-      '<section class="panel where-panel" aria-labelledby="whereTitle">' +
-        '<div class="intro"><h2 class="screen-title" id="whereTitle">Where\'s everyone coming from?</h2>' +
-        '<p>We\'ll find the subway stop where nobody\'s trip is long.</p></div>' +
-        (invitee ? '' : inviteCardHTML()) +
-        '<div class="when-bar when-row" role="group" aria-label="When are you leaving?">' +
-          '<span class="lead">' + icon('clock', 'sm') + 'Leaving</span>' +
-          '<button type="button" class="chip" data-act="when-now" aria-pressed="' + t.isNow + '">Now</button>' +
-          '<button type="button" class="when-pill num" data-act="when-pick" aria-expanded="' + whenOpen + '" aria-controls="whenFields">' +
-            esc(t.isNow ? 'Pick a time' : fullWhen(t)) + '</button>' +
-          '<div class="when-fields" id="whenFields"' + (whenOpen ? '' : ' hidden') + '>' +
-            '<input type="date" class="input when-input num" id="whenDate" value="' + esc(t.date) + '" aria-label="Date">' +
-            '<input type="time" class="input when-input num" id="whenTime" value="' + esc(t.time) + '" step="900" aria-label="Time">' +
-          '</div>' +
-          '<span class="caption grow" style="flex-basis:100%">' + (subway ? 'Using ' + esc(periodLabel(currentPeriod())) + ' subway service' : '') + '</span>' +
+      '<div class="where-map">' +
+        '<div id="map" role="region" aria-label="Map of everyone\'s starting points"></div>' +
+        (invitee ? '' : '<button type="button" class="where-invite" data-act="invite">' + icon('share', 'sm') + 'Invite</button>') +
+      '</div>' +
+      '<section class="where-sheet" aria-labelledby="whereTitle">' +
+        '<div class="ws-grab" aria-hidden="true"></div>' +
+        '<div class="ws-head">' +
+          '<h2 class="ws-title" id="whereTitle">Who\'s coming <span class="ws-count num">' + people.length + '</span></h2>' +
+          '<button type="button" class="ws-leave num" data-act="sheet-when" aria-expanded="' + !!S.sheetWhen + '" aria-controls="sheetWhen">' +
+            esc(t.isNow ? 'Leaving now' : 'Leaving ' + whenLabel(t)) + ' <span aria-hidden="true">▾</span></button>' +
         '</div>' +
-        '<div class="section-label" style="display:flex;align-items:center;gap:8px;color:var(--ink-soft)">' + icon('people', 'sm') + 'Starting points</div>' +
+        '<p class="ws-sub">We\'ll find the subway stop where nobody\'s trip is long.</p>' +
+        (S.sheetWhen ? whenBarHTML(t) : '') +
         (!people.length ? '<div class="empty">Nobody yet. Add yourself first.</div>' : '') +
-        people.map(function (p, i) { return personCardHTML(p, i); }).join('') +
+        people.map(function (p, i) { return personRowHTML(p, i, open === p.id); }).join('') +
         (me || invitee ? '' : joinAsHTML()) +
         (addingFriend
           ? '<form class="add-friend-form" id="addFriendForm"><label class="grow" style="display:block"><span class="sr">Friend\'s name</span>' +
             '<input class="input" name="name" maxlength="40" placeholder="Friend\'s name" autocomplete="off" required></label>' +
             '<button class="btn btn-primary" type="submit">Add</button></form>'
-          : '<button class="btn btn-dashed btn-block" type="button" data-act="add-friend">+ Add a friend</button>') +
+          : '<button class="btn btn-dashed btn-block add-row" type="button" data-act="add-friend">+ Add a friend</button>') +
       '</section>' +
-      '<a class="btn btn-primary btn-lg btn-block" href="#/r/' + esc(S.code) + '/spots">Find meetup spots</a>' +
+      '<div class="ws-go">' + whereGoHTML(ready) + '</div>' +
       '</div></main>';
     show(html);
+    drawWhereMap(people);
     if (addingFriend) { var f = $('#addFriendForm input'); if (f) setTimeout(function () { f.focus(); }, 0); }
     S.addingFriend = false;
-    if (S.focusOrigin) {   // came from "Add where you're coming from" on the plan card
+    if (S.focusOrigin) {   // came from "Add where you're coming from" on the plan card, or a row opened for input
       var fpid = S.focusOrigin, card = $('[data-person="' + fpid + '"]'), inp = originInput(fpid);
       S.focusOrigin = null;
       if (card) card.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' });
       if (inp) inp.focus({ preventScroll: true });
     }
+  }
+
+  // Which person row is expanded: the one tapped, none (''), or by default the current user
+  // while they have no starting point yet.
+  function whereOpenId() {
+    if (S.openPerson !== null && S.openPerson !== undefined) return S.openPerson;
+    var p = S.me ? peopleList()[personIndex(S.me)] : null;
+    return p && !p.origin ? S.me : '';
+  }
+  // The "Leaving" control that the sheet's pill shows and hides (same markup as before).
+  function whenBarHTML(t) {
+    return '<div class="when-bar when-row" id="sheetWhen" role="group" aria-label="When are you leaving?">' +
+      '<span class="lead">' + icon('clock', 'sm') + 'Leaving</span>' +
+      '<button type="button" class="chip" data-act="when-now" aria-pressed="' + t.isNow + '">Now</button>' +
+      '<button type="button" class="when-pill num" data-act="when-pick" aria-expanded="' + !!S.whenOpen + '" aria-controls="whenFields">' +
+        esc(t.isNow ? 'Pick a time' : fullWhen(t)) + '</button>' +
+      '<div class="when-fields" id="whenFields"' + (S.whenOpen ? '' : ' hidden') + '>' +
+        '<input type="date" class="input when-input num" id="whenDate" value="' + esc(t.date) + '" aria-label="Date">' +
+        '<input type="time" class="input when-input num" id="whenTime" value="' + esc(t.time) + '" step="900" aria-label="Time">' +
+      '</div>' +
+      '<span class="caption grow" style="flex-basis:100%">' + (subway ? 'Using ' + esc(periodLabel(currentPeriod())) + ' subway service' : '') + '</span>' +
+    '</div>';
+  }
+  // The bottom action: same destination as the old "Find meetup spots" link, disabled until two starting points.
+  function whereGoHTML(ready) {
+    if (ready < 2) return '<button class="btn btn-primary btn-lg btn-block ws-go-btn" type="button" disabled>Add 2+ starting points</button>';
+    return '<a class="btn btn-primary btn-lg btn-block ws-go-btn" href="#/r/' + esc(S.code) + '/spots">Find fair stops · ' + ready + ' people</a>';
+  }
+
+  // Map for the room screen: every starting point in its avatar colour, fitted; Manhattan if nobody has one.
+  function drawWhereMap(people) {
+    var el = $('#map');
+    if (!window.L || !el) return;
+    var map = L.map(el, { zoomControl: false, attributionControl: true, scrollWheelZoom: false });
+    addBaseTiles(map);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+    var pts = [];
+    people.forEach(function (p) {
+      var pt = originPoint(p.origin);
+      if (!pt) return;
+      pts.push(pt);
+      L.marker(pt, { icon: L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13],
+        html: '<div class="map-pin" style="background:' + SLOT_HEX[personIndex(p.id) % SLOT_HEX.length] + '">' + initial(p.name) + '</div>' }),
+        title: p.name }).addTo(map);
+    });
+    if (pts.length) map.fitBounds(pts, { padding: [36, 36], maxZoom: 13 });
+    else map.setView([40.7484, -73.9857], 11);
+    S.map = map;
+  }
+  // [lat, lon] for a starting point: the station's position, or the picked coordinates.
+  function originPoint(o) {
+    if (!o) return null;
+    if (o.station) { var si = stationIdx[o.station]; return si === undefined ? null : [subway.stations[si].lat, subway.stations[si].lon]; }
+    return typeof o.lat === 'number' ? [o.lat, o.lon] : null;
   }
 
   // First thing a friend sees on the invite link: who is already in, what OurStop does,
@@ -940,35 +995,35 @@
       '<a class="btn btn-primary btn-block" href="#/r/' + esc(S.code) + '/food">Start swiping →</a></section>';
   }
 
-  // A big, obvious way to bring friends in: the top-bar code pill alone was easy to miss.
-  function inviteCardHTML() {
-    var url = inviteUrl();
-    return '<div class="invite-card">' +
-      '<div class="invite-txt"><span class="invite-k">Invite friends · code <b class="num">' + esc(S.code) + '</b></span>' +
-        '<span class="invite-url">' + esc(url.replace(/^https?:\/\//, '')) + '</span></div>' +
-      '<button class="btn btn-primary" type="button" data-act="invite">' + icon('share', 'sm') + 'Invite friends</button>' +
-      '</div>';
-  }
-
-  function personCardHTML(p, i) {
-    var mine = p.id === S.me, origin = p.origin && p.origin.label;
-    return '<div class="person-card" data-person="' + esc(p.id) + '">' +
-      '<div class="person-head">' + avatar(p, i, 'lg') +
-        '<span class="nm">' + esc(p.name) + (mine ? '<span class="tag-you">You</span>' : '') + '</span>' +
-        '<span class="grow"></span>' +
-        (canRemove(p.id) ? '<button class="remove" type="button" data-act="remove-person" data-id="' + esc(p.id) + '" aria-label="' + (mine ? 'Leave this meetup' : 'Remove ' + esc(p.name)) + '">×</button>' : '') +
+  // One person in the "Who's coming" sheet: a compact row; tapping it opens search, Locate and remove.
+  function personRowHTML(p, i, isOpen) {
+    var mine = p.id === S.me, origin = p.origin && p.origin.label, pid = esc(p.id);
+    var st = p.origin && p.origin.station && stationIdx[p.origin.station] !== undefined ? subway.stations[stationIdx[p.origin.station]] : null;
+    return '<div class="wp-row' + (isOpen ? ' open' : '') + '" data-person="' + pid + '">' +
+      '<button type="button" class="wp-head" data-act="toggle-person" data-id="' + pid + '" aria-expanded="' + isOpen + '" aria-controls="wp-body-' + i + '">' +
+        avatar(p, i, 'wp-av') +
+        '<span class="wp-txt"><span class="wp-name">' + esc(p.name) + (mine ? '<span class="tag-you">You</span>' : '') + '</span>' +
+          (origin
+            ? '<span class="wp-sub">' + esc(origin) + (st ? stationBullets(st) : '') + '</span>'
+            : '<span class="wp-sub need">Add starting point</span>') +
+        '</span>' +
+        '<span class="wp-chev" aria-hidden="true">' + '<svg class="icon sm" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>' + '</span>' +
+      '</button>' +
+      '<div class="wp-body" id="wp-body-' + i + '"' + (isOpen ? '' : ' hidden') + '>' +
+        '<div class="wp-search">' +
+          '<form class="origin-box" data-origin-form="' + pid + '" role="search">' +
+            '<label class="grow" style="display:block"><span class="sr">' + esc(p.name) + '\'s starting point</span>' +
+            '<input class="input-inline" name="q" value="' + esc(origin || '') + '" autocomplete="off" enterkeyhint="search" ' +
+            'placeholder="Address, cross streets or a subway stop"></label>' +
+            '<button class="locate" type="button" data-act="locate" data-id="' + pid + '" aria-label="Use ' + (mine ? 'my' : esc(p.name) + '\'s') + ' location">' +
+              icon('locate', 'sm') + 'Locate</button>' +
+          '</form>' +
+          (canRemove(p.id) ? '<button class="remove" type="button" data-act="remove-person" data-id="' + pid + '" aria-label="' + (mine ? 'Leave this meetup' : 'Remove ' + esc(p.name)) + '">×</button>' : '') +
+        '</div>' +
+        '<div class="results-box" data-origin-results="' + pid + '" hidden></div>' +
+        (mine && origin && S.data.room.meet && !hasVoted(p.id)
+          ? '<a class="btn btn-primary btn-block start-swiping" href="#/r/' + esc(S.code) + '/food">Start swiping →</a>' : '') +
       '</div>' +
-      '<form class="origin-box" data-origin-form="' + esc(p.id) + '" role="search">' +
-        '<label class="grow" style="display:block"><span class="sr">' + esc(p.name) + '\'s starting point</span>' +
-          '<input class="input-inline" name="q" value="' + esc(origin || '') + '" autocomplete="off" enterkeyhint="search" ' +
-          'placeholder="Address, cross streets or a subway stop"></label>' +
-        '<button class="locate" type="button" data-act="locate" data-id="' + esc(p.id) + '" aria-label="Use ' + (mine ? 'my' : esc(p.name) + '\'s') + ' location">' +
-          icon('locate', 'sm') + 'Locate</button>' +
-      '</form>' +
-      '<div class="results-box" data-origin-results="' + esc(p.id) + '" hidden></div>' +
-      (origin ? '' : '<div class="person-note">No starting point yet</div>') +
-      (mine && origin && S.data.room.meet && !hasVoted(p.id)
-        ? '<a class="btn btn-primary btn-block start-swiping" href="#/r/' + esc(S.code) + '/food">Start swiping →</a>' : '') +
       '</div>';
   }
   function hasVoted(pid) { return (S.data.votes || []).some(function (v) { return v.person_id === pid; }); }
@@ -1114,7 +1169,7 @@
   });
   $app.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
-    var card = e.target.closest && e.target.closest('.person-card');
+    var card = e.target.closest && e.target.closest('.wp-row');
     var box = card && card.querySelector('[data-origin-results]');
     if (!box || box.hidden) return;
     var pid = box.getAttribute('data-origin-results');
@@ -2956,10 +3011,17 @@
       var p = peopleList()[personIndex(t.dataset.id)];
       if (!p) return;
       lsSet('pintu_name', p.name);
-      setMe(S.code, p.id); render(); refresh();
+      setMe(S.code, p.id); S.openPerson = p.id; render(); refresh();
       afterClaim(p);
     },
     'invitee-tour': function () { openVideoModal(); },
+    'sheet-when': function () { S.sheetWhen = !S.sheetWhen; render(); },
+    'toggle-person': function (t) {
+      var id = t.dataset.id, p = peopleList()[personIndex(id)];
+      S.openPerson = whereOpenId() === id ? '' : id;
+      if (S.openPerson && p && !p.origin) S.focusOrigin = id;   // a row opened to add a starting point gets the cursor
+      render();
+    },
     'remove-person': async function (t) {
       var p = peopleList()[personIndex(t.dataset.id)];
       if (!p || !canRemove(p.id) || !confirm('Remove ' + p.name + ' from this meetup?')) return;
@@ -3039,7 +3101,7 @@
     'lock-confirm': function () { lockConfirm(); },
     'add-calendar': function () { downloadIcs(); },
     'unlock-plan': function () { unlockPlan(); },
-    'add-origin': function () { S.focusOrigin = S.me; },   // the link opens the room screen; renderWhere scrolls to my card
+    'add-origin': function () { S.focusOrigin = S.me; S.openPerson = S.me; },   // the link opens the room screen; renderWhere scrolls to my card
     'share-plan': function () { sharePlan(); },
     'plan-peek': function () { S.planPeek = true; render(); },   // the deck, without unlocking the plan
     'plan-back': function () { S.planPeek = false; render(); },
