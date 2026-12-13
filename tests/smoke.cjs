@@ -56,7 +56,7 @@ async function main() {
     assert.strictEqual(await p.locator('.option').first().locator('.trip-row').count(), 4, 'demo: trip rows for 4 people');
     console.log('ok   #/demo spots: 4 people');
     await click(p, 'button, a', /Meet here/); await sleep(800);
-    await click(p, 'a, button', /Pick a spot/);
+    await click(p, 'a, button', /Pick a place to eat/);
     const yes = p.locator('button[aria-label^="I\'d go"], button[data-act=like], button[data-act=yes]').first();
     await yes.waitFor({ timeout: 15000 });
     await yes.click();

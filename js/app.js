@@ -1230,9 +1230,13 @@
             '<span class="via">' + legsHTML(o.paths[i]) + '<span class="bar"><i style="width:' + bar + '%;background:' + SLOT_HEX[pi % SLOT_HEX.length] + '"></i></span></span></div>';
         }).join('') + '</div>' +
         (chosen
-          ? '<div class="option-actions"><span class="meeting-here">' + icon('check', 'sm') + 'Meeting here</span>' +
-            '<a class="btn btn-primary btn-pick" href="#/r/' + esc(S.code) + '/food">Pick a spot</a></div>' +
-            '<a class="split-link" data-act="match-split" href="' + ledgerHref() + '">' + icon('dollar', 'sm') + 'Split the bill</a>'
+          ? '<div class="option-next">' +
+            '<p class="chosen-note">Everyone in the room now sees this stop.</p>' +
+            '<a class="btn btn-primary btn-block btn-pick-full" href="#/r/' + esc(S.code) + '/food">Pick a place to eat →</a>' +
+            '<div class="option-next-row">' +
+              '<a class="btn btn-outline" data-act="match-split" href="' + ledgerHref() + '">Split the bill</a>' +
+              '<button class="btn btn-outline" type="button" data-act="change-stop">Change stop</button>' +
+            '</div></div>'
           : '<button class="btn btn-outline btn-block" type="button" data-act="meet" data-station="' + o.station + '">Meet here</button>') +
         '</article>';
     });
@@ -1495,7 +1499,7 @@
     var h = $('#planTitle');
     if (h) h.focus();
     announce('Plan locked: ' + v.name);
-    try { await storeFor(code).updateRoom(code, { meet: next }); toast('Locked in ' + v.name); }
+    try { await storeFor(code).updateRoom(code, { meet: next }); }
     catch (err) { fail(err); refresh(); }
   }
   async function unlockPlan() {
@@ -2630,7 +2634,17 @@
         S.data.room.meet = { station: st.id, name: st.name, lat: st.lat, lon: st.lon, by: S.me };   // optimistic
         render();
         await storeFor(S.code).updateRoom(S.code, { meet: S.data.room.meet });
-        toast('Meeting at ' + st.name);
+      } catch (err) { fail(err); refresh(); }
+    },
+    // Un-choose the stop (room.meet = null) so every card shows "Meet here" again.
+    'change-stop': async function (t) {
+      var plan = currentPlan();
+      if (plan && !confirm('Change the stop? That also clears the plan for ' + plan.name + '.')) return;
+      t.disabled = true;
+      try {
+        S.data.room.meet = null;   // optimistic
+        render();
+        await storeFor(S.code).updateRoom(S.code, { meet: null });
       } catch (err) { fail(err); refresh(); }
     },
     'food-filter': function (t) {

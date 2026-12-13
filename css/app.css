@@ -376,13 +376,12 @@ h1, h2, h3, p { margin: 0; }
 .trip-row .via .walk { font-size: 11.5px; }
 .bar { height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; }
 .bar > i { display: block; height: 100%; border-radius: 3px; }
-.option-actions { display: flex; gap: 8px; }
-.option-actions .btn { flex: 1; }
-.option-actions .btn-pick { flex: 0 0 auto; padding: 0 16px; }
-.meeting-here {
-  flex: 1; min-height: 44px; border-radius: var(--r-md); background: var(--green-tint); color: var(--green-mid);
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; font-weight: 700;
-}
+/* Chosen stop: one next step (Pick a place to eat), then Split the bill / Change stop. */
+.option-next { display: flex; flex-direction: column; gap: 8px; }
+.option-next .chosen-note { margin: 0; font-size: 12.5px; color: var(--ink-soft); text-align: center; }
+.option-next .btn-pick-full { min-height: 50px; }
+.option-next-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.option-next-row .btn { min-height: 46px; }
 .disclaimer { font-size: 11.5px; color: var(--ink-soft); text-align: center; }
 
 /* ---------- food (pick a spot) ---------- */
@@ -659,10 +658,12 @@ dialog h3 { font-size: 18px; color: var(--green); }
 .demo-banner a { color: var(--gold-ink); font-weight: 700; white-space: nowrap; min-height: 32px; display: inline-flex; align-items: center; }
 .notice { background: var(--green-tint); border-radius: var(--r-md); padding: 10px 12px; font-size: 13px; }
 .error { background: var(--coral-tint); color: var(--coral-ink); border-radius: var(--r-md); padding: 10px 12px; font-size: 13.5px; }
+/* Toasts sit at the top, just under the sticky header, so they never cover bottom controls.
+ * Reduced motion: the global rule at the end of this file drops the transition. */
 #toast {
-  position: fixed; left: 50%; bottom: calc(80px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px);
+  position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 64px); transform: translateX(-50%) translateY(-12px);
   background: var(--ink); color: var(--card); padding: 10px 16px; border-radius: 999px; font-weight: 600; font-size: 14px;
-  opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: calc(100% - 32px); z-index: 1000; text-align: center;
+  opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: 92vw; z-index: 1000; text-align: center;
 }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
@@ -701,8 +702,6 @@ dialog h3 { font-size: 18px; color: var(--green); }
 .match-actions .match-split { flex: 1.6 1 0; }
 .match-body .btn-ghost { margin-top: 4px; color: var(--ink-soft); font-weight: 600; }
 .group-picks + .match-banner, .match-banner + .group-picks, .match-banner + .empty { margin-top: 10px; }
-.split-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 13px; font-weight: 700; color: var(--green); text-decoration: none; }
-.split-link:hover { text-decoration: underline; }
 @keyframes match-fade { from { opacity: 0; } }
 @keyframes match-pop { from { transform: scale(0.92); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .match-overlay, .match-card { animation: none; } }
