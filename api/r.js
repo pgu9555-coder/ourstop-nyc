@@ -60,9 +60,12 @@ function buildMeta(html, meta) {
 }
 
 // Relative asset URLs (css/app.css, js/app.js) must resolve from the site root, not from /r/CODE.
-function withBase(html) {
-  if (/<base\s/i.test(html)) return html;
-  return html.replace(/<head>/i, '<head>\n<base href="/">');
+// Room pages are private, so they also ask search engines not to index them.
+function withHead(html) {
+  let add = '';
+  if (!/<base\s/i.test(html)) add += '\n<base href="/">';
+  if (!/<meta\s+name="robots"/i.test(html)) add += '\n<meta name="robots" content="noindex, nofollow">';
+  return add ? html.replace(/<head>/i, '<head>' + add) : html;
 }
 
 async function timedFetch(url, init, ms) {
@@ -124,8 +127,9 @@ module.exports = async (req, res) => {
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.statusCode = 200;
-  return res.send(withBase(html));
+  return res.send(withHead(html));
 };
 
 // Inverse of esc, for reading tags back in tests.
@@ -133,4 +137,4 @@ function unescape(s) {
   return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 }
 
-module.exports.helpers = { validCode, esc, unescape, previewText, setMeta, buildMeta, withBase };
+module.exports.helpers = { validCode, esc, unescape, previewText, setMeta, buildMeta, withHead };

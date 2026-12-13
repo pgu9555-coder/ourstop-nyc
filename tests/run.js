@@ -960,6 +960,8 @@ testAsync('api/r: room found -> 200 with room preview tags', async () => {
     assert(metaOf(res.body, 'og:description').includes('2 friends are in'));
     assert.strictEqual(metaOf(res.body, 'og:url'), 'https://pintu-nyc.vercel.app/r/ABCDEF1234');
     assert(res.body.includes('<base href="/">'), 'relative assets resolve from the root');
+    assert.strictEqual(res.headers['x-robots-tag'], 'noindex, nofollow');
+    assert(res.body.includes('<meta name="robots" content="noindex, nofollow">'), 'robots meta in head');
   });
 });
 testAsync('api/r: invalid code -> plain index, no room lookup', async () => {
