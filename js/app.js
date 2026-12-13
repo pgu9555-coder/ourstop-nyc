@@ -2477,7 +2477,7 @@
       '<div class="ls-kicker">' + esc(room.name) + ' · ' + people.length + ' people</div>' +
       '<div class="ls-total num">' + Split.money(r.total) + '</div>' +
       (you ? '<div class="ls-pill ' + you.tone + '">' + esc(you.text) + '</div>'
-           : '<div class="ls-hint">Tap your name in People to see your balance</div>') +
+           : '<div class="ls-hint">Pick who you are to see your balance</div>') +
       '</section>';
     var strip = people.length ? '<div class="bal-strip" aria-label="Balances">' + people.map(function (p, i) {
       var net = r.balances[p.id] || 0, cls = net > 0 ? 'in' : net < 0 ? 'out' : 'even';
