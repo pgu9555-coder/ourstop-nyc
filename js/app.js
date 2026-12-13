@@ -40,6 +40,7 @@
     route: null, code: null, data: null, me: null, unsub: null, dirty: false, tripFilter: 'all',
     map: null, optionsKey: '', options: [], optionsPeople: [], addingFriend: false, originHits: {},
     venueKind: 'food', venueRadius: 600, venues: {}, venueLoading: false, venueError: '', pickId: null, foodFilter: 'all',
+    spotSort: 'fair', spotRowKey: '', spotLeft: 0,
     whenOpen: false, planSeen: {}, planPeek: false,
   };
 
@@ -1225,6 +1226,52 @@
     return tripsCache.val;
   }
 
+  // Spots v2. Cards sort by "Fairest" (subway.fairMeet order) or "Least total travel"
+  // (sum of everyone's minutes, ties by the longest trip). The choice is a UI flag, not room state.
+  function spotMinutes(o) { return o.times.map(mins); }
+  function spotTotal(o) { return spotMinutes(o).reduce(function (a, b) { return a + b; }, 0); }
+
+  // One fairness line: every person as an avatar dot at their minutes on a shared 0..scale track.
+  function fairTrackHTML(people, o, scale) {
+    var ms = spotMinutes(o), pct = function (m) { return Math.min(100, Math.max(0, 100 * m / scale)); };
+    var lo = Math.min.apply(null, ms), hi = Math.max.apply(null, ms);
+    var dots = people.map(function (p, i) {
+      var pi = personIndex(p.id);
+      return '<span class="fair-dot" style="left:' + pct(ms[i]) + '%;background:' + SLOT_HEX[pi % SLOT_HEX.length] + '" title="' +
+        esc(p.name) + ': ' + ms[i] + ' min">' + initial(p.name) + '</span>';
+    }).join('');
+    return '<div class="fair" role="img" aria-label="Trip minutes on a 0 to ' + scale + ' minute scale, from ' + lo + ' to ' + hi + '">' +
+      '<div class="fair-rail"><i class="fair-band" style="left:' + pct(lo) + '%;width:' + (pct(hi) - pct(lo)) + '%"></i>' + dots + '</div>' +
+      '<div class="fair-scale" aria-hidden="true"><span>0</span><span>' + scale + ' min</span></div></div>';
+  }
+
+  // Compact per-person line: "You 25 · Maya 32 · Jun 20 · Leo 29 min".
+  function fairListHTML(people, o) {
+    var ms = spotMinutes(o);
+    return '<p class="fair-list num">' + people.map(function (p, i) {
+      return '<span class="trip-row"><span class="who" style="color:' + SLOT_INK[personIndex(p.id) % SLOT_INK.length] + '">' + esc(p.name) +
+        '</span> <b>' + ms[i] + '</b></span>';
+    }).join('<span class="sep" aria-hidden="true"> · </span>') + ' min</p>';
+  }
+
+  // Swipeable card row: dots follow the scroll; a chosen stop's card is brought into view.
+  function wireSpotRow(openIdx, keepLeft) {
+    var row = document.getElementById('spotRow'), dots = document.getElementById('spotDots');
+    if (!row) return;
+    var cards = row.querySelectorAll('.spot-card');
+    function sync() {
+      S.spotLeft = row.scrollLeft;
+      if (!dots || cards.length < 2) return;
+      var step = cards[1].offsetLeft - cards[0].offsetLeft;
+      var i = Math.max(0, Math.min(cards.length - 1, Math.round(row.scrollLeft / step)));
+      Array.prototype.forEach.call(dots.children, function (d, k) { d.classList.toggle('on', k === i); });
+    }
+    if (keepLeft != null) row.scrollLeft = keepLeft;
+    else if (openIdx > 0 && cards[openIdx]) row.scrollLeft = cards[openIdx].offsetLeft;
+    row.addEventListener('scroll', sync, { passive: true });
+    sync();
+  }
+
   function renderSpots() {
     var meet = S.data.room.meet, t = hangoutTime();
     var res = computeOptions(), people = res.people, options = res.options.slice();
@@ -1239,26 +1286,45 @@
     if (chosenIdx >= 0 && !options.some(function (o) { return o.station === chosenIdx; })) {
       options.unshift(tripsTo(chosenIdx));
     }
-    var longest = Math.max.apply(null, options.map(function (o) { return o.max; }));
+    var byTotal = S.spotSort === 'total';
+    if (byTotal) {
+      options.sort(function (a, b) {
+        return spotTotal(a) - spotTotal(b) || mins(a.max) - mins(b.max);
+      });
+    }
     var fastest = Math.min.apply(null, options.map(function (o) { return mins(o.max); }));
+    var longestMin = Math.max.apply(null, options.map(function (o) { return mins(o.max); }));
+    var scale = Math.max(10, Math.ceil(longestMin / 10) * 10);   // shared fairness scale, minutes
+    var rowKey = [byTotal, chosenIdx, options.map(function (o) { return o.station; }).join(',')].join('|');
+    var keepLeft = S.spotRowKey === rowKey ? S.spotLeft : null;
+    S.spotRowKey = rowKey;
 
-    var html = '<main class="screen">' + head + '<div class="content">' + planCardHTML() +
+    var html = '<main class="screen">' + head + '<div class="content spots-v2">' + planCardHTML() +
       '<div class="map-card"><div id="map" role="region" aria-label="Map of everyone\'s starting points and suggested stops"></div></div>' +
-      '<p class="leaving-line">Leaving <b>' + esc(whenLabel(t)) + '</b> · ranked by the longest trip, among stops with plenty to eat.</p>';
+      '<div class="sort-chips" role="group" aria-label="Sort stops">' +
+        '<button class="chip" type="button" data-act="spot-sort" data-sort="fair" aria-pressed="' + (!byTotal) + '">Fairest</button>' +
+        '<button class="chip" type="button" data-act="spot-sort" data-sort="total" aria-pressed="' + byTotal + '">Least total travel</button>' +
+      '</div>' +
+      '<p class="leaving-line">Leaving <b>' + esc(whenLabel(t)) + '</b> · from MTA schedules</p>' +
+      '<div class="spot-row" id="spotRow">';
+    var openIdx = -1;
     options.forEach(function (o, k) {
       var st = subway.stations[o.station], chosen = o.station === chosenIdx;
-      var extra = mins(o.max) - fastest;
-      html += '<article class="option' + (chosen ? ' chosen' : '') + '">' +
-        '<div class="option-head"><span class="option-rank">' + (k + 1) + '</span>' +
-          '<div class="option-title"><h2>' + esc(st.name) + '</h2>' + stationBullets(st) + placesHTML(st) + '</div>' +
-          '<div class="option-max"><div class="big num">' + mins(o.max) + '<span> min</span></div><div class="cap">longest trip</div>' +
+      if (chosen) openIdx = k;
+      var extra = mins(o.max) - fastest, ms = spotMinutes(o), total = spotTotal(o);
+      var spread = Math.max.apply(null, ms) - Math.min.apply(null, ms);
+      html += '<article class="option spot-card' + (chosen ? ' chosen' : '') + '">' +
+        '<div class="spot-head"><div class="spot-title">' +
+          '<p class="spot-kicker">#' + (k + 1) + ' ' + (byTotal ? 'Least total' : 'Fairest') + '</p>' +
+          '<h2>' + esc(st.name) + '</h2>' + stationBullets(st) + '</div>' +
+          '<div class="spot-max"><div class="big num">' + mins(o.max) + '<span> min</span></div><div class="cap">longest trip</div>' +
             (extra >= 2 ? '<div class="plus num">+' + extra + ' min</div>' : '') + '</div></div>' +
-        '<div class="trip-rows">' + people.map(function (p, i) {
-          var pi = personIndex(p.id), bar = Math.round(100 * o.times[i] / longest);
-          return '<div class="trip-row"><span class="who" style="color:' + SLOT_INK[pi % SLOT_INK.length] + '">' + esc(p.name) + '</span>' +
-            '<span class="mins num">' + mins(o.times[i]) + ' min</span>' +
-            '<span class="via">' + legsHTML(o.paths[i]) + '<span class="bar"><i style="width:' + bar + '%;background:' + SLOT_HEX[pi % SLOT_HEX.length] + '"></i></span></span></div>';
-        }).join('') + '</div>' +
+        fairTrackHTML(people, o, scale) +
+        fairListHTML(people, o) +
+        '<div class="spot-why"><p class="why-title">Why ' + esc(st.name) + '?</p>' +
+          '<p>Nobody rides more than <b>' + mins(o.max) + ' min</b>, and everyone arrives within <b>' + spread +
+          ' min</b> of each other. Total travel <b>' + total + ' min</b>.</p></div>' +
+        placesHTML(st) +
         (chosen
           ? '<div class="option-next">' +
             '<p class="chosen-note">Everyone in the room now sees this stop.</p>' +
@@ -1270,10 +1336,15 @@
           : '<button class="btn btn-outline btn-block" type="button" data-act="meet" data-station="' + o.station + '">Meet here</button>') +
         '</article>';
     });
-    html += '<p class="disclaimer">Estimated from MTA schedules for that time — check live service before you go.</p>' +
+    html += '</div>' +
+      '<div class="spot-dots" id="spotDots" aria-hidden="true">' + options.map(function (o, k) {
+        return '<i' + (k === 0 ? ' class="on"' : '') + '></i>';
+      }).join('') + '</div>' +
+      '<p class="disclaimer">Estimated from MTA schedules for that time — check live service before you go.</p>' +
       footerHTML() + '</div></main>';
     show(html);
     drawMap(people, options, chosenIdx);
+    wireSpotRow(openIdx, keepLeft);
   }
 
   function drawMap(people, options, chosenIdx) {
@@ -1282,22 +1353,30 @@
     var map = L.map(el, { zoomControl: false, attributionControl: true, scrollWheelZoom: false });
     addBaseTiles(map);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
-    var pts = [];
+    // Fit only the origins and the candidate stops.
+    var pts = [], origins = [];
     people.forEach(function (p) {
       var o = p.origin, lat = o.lat, lon = o.lon;
       if (o.station) { var st = subway.stations[stationIdx[o.station]]; lat = st.lat; lon = st.lon; }
-      var pi = personIndex(p.id);
-      L.marker([lat, lon], { icon: L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13],
-        html: '<div class="map-pin" style="background:' + SLOT_HEX[pi % SLOT_HEX.length] + '">' + initial(p.name) + '</div>' }), title: p.name }).addTo(map);
+      origins.push({ p: p, lat: lat, lon: lon });
       pts.push([lat, lon]);
     });
-    options.forEach(function (o, k) {
-      var st = subway.stations[o.station];
-      L.marker([st.lat, st.lon], { zIndexOffset: 1000, icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
-        html: '<div class="map-pin map-opt' + (o.station === chosenIdx ? ' chosen' : '') + '">' + (k + 1) + '</div>' }), title: st.name }).addTo(map);
-      pts.push([st.lat, st.lon]);
+    options.forEach(function (o) { var st = subway.stations[o.station]; pts.push([st.lat, st.lon]); });
+    map.fitBounds(pts, { padding: [36, 36], maxZoom: 13 });
+    origins.forEach(function (q) {
+      var pi = personIndex(q.p.id);
+      L.marker([q.lat, q.lon], { icon: L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13],
+        html: '<div class="map-pin" style="background:' + SLOT_HEX[pi % SLOT_HEX.length] + '">' + initial(q.p.name) + '</div>' }), title: q.p.name }).addTo(map);
     });
-    map.fitBounds(pts, { padding: [28, 28], maxZoom: 14 });
+    // Numbered stop pins: if one sits within 28px of an earlier pin on screen, nudge it right.
+    var shown = [];
+    options.forEach(function (o, k) {
+      var st = subway.stations[o.station], pt = map.latLngToContainerPoint([st.lat, st.lon]);
+      for (var n = 0; n < 3 && shown.some(function (q) { return q.distanceTo(pt) < 28; }); n++) pt = pt.add([30, 0]);
+      shown.push(pt);
+      L.marker(map.containerPointToLatLng(pt), { zIndexOffset: 1000, icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
+        html: '<div class="map-pin map-opt' + (o.station === chosenIdx ? ' chosen' : '') + '">' + (k + 1) + '</div>' }), title: st.name }).addTo(map);
+    });
     S.map = map;
   }
 
@@ -2903,6 +2982,8 @@
         await storeFor(S.code).updateRoom(S.code, { meet: null });
       } catch (err) { fail(err); refresh(); }
     },
+    // Spots: re-sort the same stop cards (UI only, not stored in the room).
+    'spot-sort': function (t) { S.spotSort = t.dataset.sort === 'total' ? 'total' : 'fair'; render(); },
     'food-filter': function (t) {
       var f = t.dataset.f, wasOpen = S.filtersOpen;
       if (f === 'open') S.foodOpen = !S.foodOpen;

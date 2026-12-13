@@ -1176,3 +1176,70 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
 @media (min-width: 1024px) {
   .plan-ticket, .plan-foot-in { max-width: 480px; width: 100%; margin-left: auto; margin-right: auto; }
 }
+
+/* ==========================================================================
+ * Spots v2: fitted map, swipeable stop cards, one fairness line, why-this-stop,
+ * least-total toggle. Colours: paper #F6F3EA, card #FFFDF6, green #0F3D36, coral #C2603E.
+ * ========================================================================== */
+.spots-v2 #map { height: 300px; }
+.spots-v2 .sort-chips { display: flex; gap: 8px; }
+.spots-v2 .sort-chips .chip { flex: 1 1 0; justify-content: center; min-height: 40px; padding: 0 10px; font-size: 13px; }
+.spots-v2 .leaving-line { margin: -4px 2px 0; }
+
+.spot-row {
+  position: relative; display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scrollbar-width: none; min-width: 0;
+  padding-bottom: 12px; margin-bottom: -12px;   /* room for the card shadow inside the scroller */
+}
+.spot-row::-webkit-scrollbar { display: none; }
+.spot-row .spot-card {
+  flex: 0 0 86%; min-width: 0; box-sizing: border-box; scroll-snap-align: start;
+  background: #FFFDF6; border: 1px solid var(--line); border-radius: var(--r-xl); padding: 16px;
+  display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow);
+}
+.spot-row .spot-card.chosen { border: 1.5px solid #20584D; }
+.spot-card .spot-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.spot-card .spot-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.spot-card .spot-kicker {
+  margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #C2603E;
+}
+.spot-card h2 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.2; color: var(--ink); text-wrap: balance; }
+.spot-card .spot-max { text-align: right; flex: none; }
+.spot-card .spot-max .big { font-size: 28px; font-weight: 700; line-height: 1; color: #0F3D36; }
+.spot-card .spot-max .big span { font-size: 13px; color: var(--ink); }
+.spot-card .spot-max .cap { font-size: 10.5px; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.05em; margin-top: 4px; }
+.spot-card .spot-max .plus { font-size: 11px; color: var(--ink-soft); margin-top: 2px; white-space: nowrap; }
+
+/* Fairness line: 0..scale minutes; the band spans min..max, each person is a dot. */
+.fair { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
+.fair-rail { position: relative; height: 22px; margin: 0 11px; }
+.fair-rail::before {
+  content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: #E9E4D6;
+}
+.fair-band {
+  position: absolute; top: 50%; height: 8px; margin-top: -4px; border-radius: 4px; background: #D5E3DA; min-width: 0;
+}
+.fair-dot {
+  position: absolute; top: 0; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; box-sizing: border-box;
+  border: 2px solid #FFFDF6; box-shadow: 0 1px 3px rgba(27, 42, 46, 0.3); color: #FFFDF6;
+  font: 700 10.5px/18px var(--font); text-align: center; overflow: hidden;
+}
+.fair-scale { display: flex; justify-content: space-between; margin: 0 11px; font-size: 11px; color: var(--ink-soft); }
+.fair-list { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink); }
+.fair-list .trip-row { display: inline; font-size: inherit; }
+.fair-list .trip-row b { font-weight: 700; }
+.fair-list .who { font-weight: 700; white-space: nowrap; overflow: visible; }
+.fair-list .sep { color: var(--ink-soft); }
+
+.spot-why { background: #EEF4F0; color: #20584D; border-radius: var(--r-md); padding: 10px 12px; font-size: 13px; line-height: 1.45; }
+.spot-why p { margin: 0; }
+.spot-why .why-title { font-weight: 700; margin-bottom: 2px; }
+.spot-why b { font-weight: 700; }
+
+.spot-card .places { font-size: 12px; color: var(--ink-soft); }
+.spot-card > .btn-block { min-height: 48px; }
+.spot-card .option-next .btn-pick-full { min-height: 50px; }
+
+.spot-dots { display: flex; justify-content: center; align-items: center; gap: 6px; min-height: 8px; }
+.spot-dots i { display: block; width: 6px; height: 6px; border-radius: 3px; background: #D9D2BE; transition: width .2s, background .2s; }
+.spot-dots i.on { width: 18px; background: #0F3D36; }
