@@ -1362,3 +1362,16 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
 }
 .ws-go .ws-go-btn { min-height: 56px; border-radius: 16px; font-size: 16px; }
 .ws-go .ws-go-btn:disabled { background: var(--line-soft); color: var(--ink-soft); border-color: var(--line); opacity: 1; cursor: not-allowed; }
+
+/* Room settings (#/r/CODE/settings) and the link to it from the room screen */
+.room-settings-link { display: block; text-align: center; padding: 10px; font-size: 14px; font-weight: 600; color: var(--green); }
+.settings-note { margin: 0; font-size: 13.5px; color: #B9D2C8; }
+.settings-info { padding: 4px 16px; }
+.settings-info .info-row { padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+.settings-info .info-row:last-child { border-bottom: 0; }
+.settings-info .info-row h2 { margin: 0 0 4px; }
+.settings-info .info-row p { margin: 0; }
+.settings-organizer { display: flex; flex-direction: column; gap: 10px; }
+.settings-organizer h2, .settings-organizer p { margin: 0; }
+.btn-danger-outline { background: var(--card); color: var(--coral-ink); border: 1px solid var(--coral-ink); }
+.settings-no-organizer { padding: 0 4px; margin: 0; }

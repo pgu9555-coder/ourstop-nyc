@@ -3,6 +3,8 @@
  *   #/                 Home                 #/meet            Create or join a meetup room
  *   #/r/CODE           Where everyone starts #/r/CODE/spots  Meetup spots (ranked stops)
  *   #/r/CODE/food      Pick a spot           #/r/CODE/room   Room code and members
+ *   #/r/CODE/settings  Room settings (organizer: copy link, delete)
+ *   #/r/CODE/settings?admin=TOKEN  Organizer link: stores TOKEN for this room, then drops the query
  *   #/r/CODE/ledger    Trip ledger           #/ledger        Start a ledger
  *   #/spin             Who pays · Spinner    #/trips         My trips
  *   #/privacy          Privacy               #/terms         Terms
@@ -113,6 +115,7 @@
   }
   function friendlyError(e) {
     var m = String((e && e.message) || '');
+    if (/rate_limited/.test(m)) return 'Too many tries from this network. Wait a minute and try again.';
     if (isNetworkError(e)) return NET_MSG;
     if (/JWT|permission denied|row-level security|not authorized|401|403/i.test(m)) return 'The server said no to that change. Reload and try again.';
     if (!m || /^(TypeError|SyntaxError|ReferenceError)\b|undefined|null|JSON/i.test(m) || m.length > 120) return 'Something went wrong — try again.';
@@ -150,6 +153,14 @@
   // Small per-browser memory. Every read and write is guarded: private mode can throw.
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
+  function lsDel(k) { try { localStorage.removeItem(k); } catch (e) { /* private mode */ } }
+  // Organizer token for a room this browser created (or opened from an organizer link). Never sent
+  // anywhere except delete_room, and never put in a share link.
+  function adminKey(code) { return 'pintu_admin_' + code; }
+  function getAdmin(code) {
+    var t = lsGet(adminKey(code));
+    return t && /^[A-Za-z0-9_-]{16,64}$/.test(t) ? t : null;
+  }
   function getMe(code) { return lsGet('pintu_me_' + code); }
   function setMe(code, id) { lsSet('pintu_me_' + code, id); S.me = id; }
   function savedName() { return lsGet('pintu_name') || ''; }
@@ -162,6 +173,7 @@
     } catch (e) { return []; }
   }
   function saveTrips(list) { lsSet(TRIPS_KEY, JSON.stringify(list)); }
+  function forgetTrip(code) { saveTrips(loadTrips().filter(function (t) { return t.code !== code; })); }
   /** Remember a room this browser has opened (the Trips screen lists these). */
   // Each entry: {code, name, kind, lastOpened, sum}; sum is a Split.tripSummary() snapshot
   // for the status badge (null on entries saved before summaries existed, filled in on the next load).
@@ -217,10 +229,10 @@
   // ------------------------------------------------------------ routing
   function parseRoute(hash) {
     var h = (hash || '').replace(/^#/, '').replace(/\/+$/, '');
-    var m = h.match(/^\/r\/([A-Za-z0-9]{6,10})(?:\/(spots|food|room|ledger))?$/i);
+    var m = h.match(/^\/r\/([A-Za-z0-9]{6,10})(?:\/(spots|food|room|ledger|settings))?$/i);
     if (m) {
       var sub = (m[2] || '').toLowerCase();
-      return { name: { '': 'where', spots: 'spots', food: 'food', room: 'share', ledger: 'ledger' }[sub], code: m[1].toUpperCase() };
+      return { name: { '': 'where', spots: 'spots', food: 'food', room: 'share', ledger: 'ledger', settings: 'settings' }[sub], code: m[1].toUpperCase() };
     }
     if (/^\/r(\/|$)/i.test(h)) return { name: 'home', badRoom: true };   // #/r/NOPE, #/r/ABC
     if (h === '/meet') return { name: 'meet' };
@@ -235,6 +247,14 @@
   }
 
   function route() {
+    // Organizer link (#/r/CODE/settings?admin=TOKEN): keep the token for this room, then drop the
+    // query at once so it is not left in history or in a screenshot.
+    var split = window.PintuStore.splitAdminHash(location.hash);
+    if (split.hash !== location.hash) {
+      var adminCode = parseRoute(split.hash).code;
+      if (adminCode && split.admin) lsSet(adminKey(adminCode), split.admin);
+      try { history.replaceState(null, '', location.pathname + location.search + split.hash); } catch (e) { /* no history API */ }
+    }
     var r = parseRoute(location.hash);
     S.route = r.name;
     if (!r.code) leaveRoom();
@@ -524,7 +544,7 @@
           '<b>A person:</b> tap × next to their name. Their starting point and food votes go with them.',
           '<b>An expense:</b> open it and tap Delete.',
           '<b>My trips:</b> OurStop has no button to clear this list yet. Clearing this site\'s data in your browser settings removes My trips, your name and everything else saved on this phone.',
-          '<b>A whole room:</b> there is no button to delete a room yet. To empty one, remove its people and expenses; that removes their starting points, votes and ledger entries.',
+          '<b>A whole room:</b> the person who made a room can delete it for everyone from Room settings (the organizer link keeps that power on their phone). Rooms made before that, and rooms opened on another phone without the organizer link, have no delete button: remove their people and expenses instead, which also removes their starting points, votes and ledger entries.',
         ])) +
       infoCard('Not for children under 13',
         '<p>OurStop is not meant for children under 13, and we don\'t knowingly collect information from them. If you think a child has added information to a room, ask the room to remove it or tell us via the Contact page.</p>') +
@@ -682,7 +702,9 @@
     lsSet('pintu_name', name);
     var btn = form.querySelector('button'); btn.disabled = true;
     try {
-      var code = await store.createRoom(name + '’s meetup');
+      var admin = window.PintuStore.newAdminToken();
+      var code = await store.createRoom(name + '’s meetup', admin);
+      lsSet(adminKey(code), admin);
       var me = await store.addPerson(code, { name: name });
       setMe(code, me.id);
       // The host is kept in the bill jsonb (no extra column); without `kind` it is not a ledger yet.
@@ -708,7 +730,7 @@
       var code = lsGet(DEMO_KEY);
       var d = code ? await localStore.load(code) : null;
       if (!d || !getMe(code)) {
-        code = await localStore.createRoom('Demo meetup');
+        code = await localStore.createRoom('Demo meetup', null);   // demo rooms have no organizer token
         lsSet(DEMO_KEY, code);
         var me = await localStore.addPerson(code, { name: savedName() || 'You', origin: stationOrigin(DEMO_YOU) });
         setMe(code, me.id);
@@ -819,6 +841,7 @@
     noteTripSummary(S.code, S.data, S.me);   // keeps the My trips status current
     var R = {
       where: renderWhere, spots: renderSpots, food: renderFood, share: renderShare, ledger: renderLedger,
+      settings: renderSettings,
     }[S.route];
     if (R) R();
     // The lock sheet sits over whichever screen opened it.
@@ -2418,8 +2441,64 @@
           '<a class="btn btn-outline btn-block" data-act="match-split" href="' + ledgerHref() + '">' + icon('dollar', 'sm') + 'Split the bill</a>'
         : '') +
       '<a class="btn btn-primary btn-lg btn-block" href="#/r/' + esc(S.code) + '/spots">Find meetup spots</a>' +
+      '<a class="room-settings-link" href="#/r/' + esc(S.code) + '/settings">Room settings</a>' +
       '</div></main>';
     show(html);
+  }
+
+  // ------------------------------------------------------------ room settings
+  // Everyone sees the code and the info rows. The organizer (this device holds the token) also sees the
+  // organizer link and the delete button. Nothing here changes what other people can see or do, except delete.
+  function renderSettings() {
+    var room = S.data.room, cloud = storeFor(S.code).mode === 'cloud', admin = getAdmin(S.code);
+    document.title = 'Room settings · OurStop';
+    var html = '<main class="screen">' + topbar('Room settings', roomHeaderBack(''), '<span class="slot"></span>') +
+      '<div class="content">' +
+      '<section class="code-card" aria-label="Room code">' +
+        '<div class="top"><span class="label">Room code</span></div>' +
+        '<div class="code num">' + esc(room.code) + '</div>' +
+        '<p class="settings-note">Anyone with this link can join and vote.</p>' +
+      '</section>' +
+      '<section class="panel settings-info" aria-label="Room details">' +
+        '<div class="info-row"><h2 class="heading-sm">Starting points</h2>' +
+          '<p class="small muted">Others see the label you picked: a station, or the address you chose. Pick a station to keep it general.</p></div>' +
+        (cloud ? '<div class="info-row"><h2 class="heading-sm">Auto-delete</h2>' +
+          '<p class="small muted">This room deletes itself 90 days after the last activity.</p></div>' : '') +
+      '</section>' +
+      (admin
+        ? '<section class="panel settings-organizer" aria-labelledby="orgTitle">' +
+            '<h2 class="heading-sm" id="orgTitle">Your organizer link</h2>' +
+            '<p class="small muted">Keep it private. It lets you manage this room from another phone.</p>' +
+            '<button class="btn btn-outline btn-block" type="button" data-act="copy-organizer">' + icon('share', 'sm') + 'Copy organizer link</button>' +
+            '<button class="btn btn-danger-outline btn-block" type="button" data-act="delete-room">Delete this room for everyone</button>' +
+          '</section>'
+        : '<p class="small muted settings-no-organizer">Only the person who made this room can delete it.</p>') +
+      '</div></main>';
+    show(html);
+  }
+
+  async function copyOrganizerLink(btn) {
+    var admin = getAdmin(S.code);
+    if (!admin) return;
+    var url = location.origin + location.pathname + '#/r/' + S.code + '/settings?admin=' + admin;
+    try {
+      await navigator.clipboard.writeText(url);
+      btn.innerHTML = icon('check', 'sm') + 'Copied';
+      setTimeout(function () { if (btn.isConnected) btn.innerHTML = icon('share', 'sm') + 'Copy organizer link'; }, 2500);
+    } catch (e) { prompt('Copy this organizer link. Keep it private:', url); }
+  }
+
+  async function deleteRoomNow() {
+    var code = S.code, name = S.data.room.name, admin = getAdmin(code);
+    if (!confirm('Delete ' + name + ' for everyone? This removes names, starting points, votes and the ledger.')) return;
+    var ok = false;
+    try { ok = await storeFor(code).deleteRoom(code, admin); }
+    catch (err) { fail(err); return; }
+    if (!ok) { toast('Only the organizer can delete this room.'); return; }
+    forgetTrip(code);
+    lsDel(adminKey(code));
+    toast('Room deleted');
+    location.hash = '#/trips';
   }
 
   // ------------------------------------------------------------ trip ledger
@@ -2535,7 +2614,9 @@
     lsSet('pintu_name', me);
     var btn = form.querySelector('button'); btn.disabled = true;
     try {
-      var code = await store.createRoom(trip);
+      var admin = window.PintuStore.newAdminToken();
+      var code = await store.createRoom(trip, admin);
+      lsSet(adminKey(code), admin);
       var row = await store.addPerson(code, { name: me });
       setMe(code, row.id);
       await store.updateRoom(code, { bill: { kind: 'ledger', origin: 'ledger', expenses: [], paid: {}, hostId: row.id } });
@@ -2744,19 +2825,37 @@
       id: dlg.dataset.editing || uuid(), title: title.slice(0, 60), cents: cents, payerId: f.payer.value, among: among,
       taxTip: f.taxTip.checked, tipPct: tipPct,
     };
-    var L = ledgerOf(S.data.room), list = L.expenses.slice();
-    var i = list.findIndex(function (x) { return x.id === e.id; });
-    if (i >= 0) list[i] = e; else list.push(e);
+    var editing = dlg.dataset.editing;
     dlg.close();
-    saveLedger({ expenses: list, paid: L.paid });
+    saveExpenseOp(editing ? 'update' : 'add', e.id, e);
   }
 
   function deleteExpense(id) {
     var dlg = document.getElementById('expDlg');
     if (dlg) dlg.close();
-    var L = ledgerOf(S.data.room);
     if (!id || !confirm('Delete this expense?')) return;
-    saveLedger({ expenses: L.expenses.filter(function (x) { return x.id !== id; }), paid: L.paid });
+    saveExpenseOp('remove', id, null);
+  }
+
+  // Expense add / edit / delete go through the atomic RPCs (ledger_add, ledger_update, ledger_remove):
+  // the server changes only this expense, so two people saving at once cannot lose each other's.
+  // The screen updates at once (optimistic) and is then reloaded; the change broadcast reloads the others.
+  // Queued behind saveLedger so the two never interleave.
+  function saveExpenseOp(kind, id, expense) {
+    var code = S.code, room = S.data.room, L = ledgerOf(room);
+    var list = L.expenses.slice(), i = list.findIndex(function (x) { return x.id === id; });
+    if (kind === 'remove') { if (i >= 0) list.splice(i, 1); }
+    else if (i >= 0) list[i] = expense;
+    else list.push(expense);
+    room.bill = Object.assign({}, room.bill || {}, { kind: 'ledger', origin: billOrigin(room) || 'meetup', expenses: list, paid: L.paid });
+    render();
+    ledgerQueue = ledgerQueue.then(async function () {
+      var st = storeFor(code);
+      if (kind === 'add') await st.ledgerAdd(code, expense);
+      else if (kind === 'update') await st.ledgerUpdate(code, id, expense);
+      else await st.ledgerRemove(code, id);
+      if (S.code === code) refresh();
+    }).catch(function (err) { fail(err); if (S.code === code) refresh(); });
   }
 
   function uuid() {
@@ -3111,6 +3210,8 @@
       if (p) shareInvite('Hey ' + p.name + ', your turn to swipe — open this:');
     },
     'copy-link': function (t) { copyInvite(t); },
+    'copy-organizer': function (t) { copyOrganizerLink(t); },
+    'delete-room': function () { deleteRoomNow(); },
     'share': function () { shareInvite(); },
     'invite': function () { shareInvite(); },
     'ledger-tab': function (t) { S.ledgerTab = t.dataset.t; render(); },

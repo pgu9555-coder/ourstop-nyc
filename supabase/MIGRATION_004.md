@@ -59,12 +59,12 @@ Grants: anon may call the RPCs listed above. Helpers and tables are not granted 
   A bursting script is slowed, not stopped. Callers with no IP header share one bucket.
 - **Shared networks.** Many people behind one NAT (a school, an office) share 6 room creations per minute
   and 240 `get_room` calls per minute. Watch for `rate_limited` reports.
-- **The client message.** `rate_limited` reaches the user as-is. A small client change should map it to
-  a friendly sentence.
+- **The client message.** `rate_limited` is shown as "Too many tries from this network. Wait a minute and try again."
+  (`friendlyError` in `js/app.js`).
 - **Admin token** is unsalted sha256. Use it only for the random token the client generates.
   Rooms created before this migration have no token and cannot be deleted through `delete_room`.
-- **The client does not use the new ledger RPCs yet.** The race in `saveLedger` (read, merge, write the
-  whole bill) is still there until the client calls `ledger_add` / `ledger_update` / `ledger_remove`.
+- **Expense add / edit / delete use the new ledger RPCs** (`CloudStore.ledgerAdd/ledgerUpdate/ledgerRemove`).
+  Paid ticks and person removal still go through `saveLedger` (read, merge, write), so that race remains for those.
 
 ## Rollback
 

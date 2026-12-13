@@ -24,6 +24,29 @@
     return s;
   }
 
+  // Organizer token: 24 random bytes as base64url (32 characters). Only its sha256 reaches the
+  // server (create_room hashes it). It is kept on this device under pintu_admin_<CODE> and only
+  // ever appears in the organizer link fragment (#/r/CODE/settings?admin=TOKEN).
+  var ADMIN_RE = /^[A-Za-z0-9_-]{16,64}$/;
+  function newAdminToken() {
+    var bytes = new Uint8Array(24), s = '';
+    (root.crypto || window.crypto).getRandomValues(bytes);
+    for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  /** Split "#/r/CODE/settings?admin=TOKEN" into {hash: "#/r/CODE/settings", admin: TOKEN|null}.
+   *  The query is always dropped from the hash; admin is set only for a well-formed token. Pure. */
+  function splitAdminHash(hash) {
+    var h = String(hash || ''), i = h.indexOf('?');
+    if (i < 0) return { hash: h, admin: null };
+    var admin = null;
+    h.slice(i + 1).split('&').forEach(function (kv) {
+      var p = kv.split('=');
+      if (p[0] === 'admin' && p.length === 2 && ADMIN_RE.test(p[1])) admin = p[1];
+    });
+    return { hash: h.slice(0, i), admin: admin };
+  }
+
   function uuid() {
     if (root.crypto && root.crypto.randomUUID) return root.crypto.randomUUID();
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
@@ -55,10 +78,10 @@
     if (!code) throw new Error('Person not found. Reload the room and try again.');
     return code;
   };
-  CloudStore.prototype.createRoom = async function (name) {
+  CloudStore.prototype.createRoom = async function (name, admin) {
     for (var attempt = 0; attempt < 5; attempt++) {
       var code = newCode();
-      var res = await this.db.rpc('create_room', { p_code: code, p_name: name });
+      var res = await this.db.rpc('create_room', { p_code: code, p_name: name, p_admin: admin });
       if (!res.error) return code;
       if (res.error.code !== '23505') throw new Error(res.error.message); // 23505 = taken
     }
@@ -87,6 +110,22 @@
   };
   CloudStore.prototype.updateRoom = async function (code, patch) {
     await this._rpc('update_room', { p_code: code, p_patch: patch });
+  };
+  // Organizer delete: true when the room is gone, false when the token does not match
+  // (or the room has no token). People, votes and the ledger cascade or go with the row.
+  CloudStore.prototype.deleteRoom = async function (code, admin) {
+    return !!(await this._rpc('delete_room', { p_code: code, p_admin: admin || '' }));
+  };
+  // Atomic expense writes (migration 004): the server locks the room row and changes only
+  // bill.expenses, so two people adding at once cannot overwrite each other.
+  CloudStore.prototype.ledgerAdd = async function (code, expense) {
+    await this._rpc('ledger_add', { p_code: code, p_expense: expense });
+  };
+  CloudStore.prototype.ledgerUpdate = async function (code, id, expense) {
+    await this._rpc('ledger_update', { p_code: code, p_expense_id: id, p_expense: expense });
+  };
+  CloudStore.prototype.ledgerRemove = async function (code, id) {
+    await this._rpc('ledger_remove', { p_code: code, p_expense_id: id });
   };
   CloudStore.prototype.vote = async function (code, personId, venue, vote) {
     await this._rpc('vote', {
@@ -196,17 +235,56 @@
     if (!all[code]) throw new Error('Room not found');
     return all;
   };
-  LocalStore.prototype.createRoom = async function (name) {
+  // Each saved room may carry `admin` (the organizer token, this browser only). load() never returns it.
+  LocalStore.prototype.createRoom = async function (name, admin) {
     var all = this._all(), code = newCode();
     while (all[code]) code = newCode();
-    all[code] = { room: { code: code, name: name, meet: null, bill: null, created_at: new Date().toISOString() }, people: [], votes: [] };
+    all[code] = { room: { code: code, name: name, meet: null, bill: null, created_at: new Date().toISOString() },
+      people: [], votes: [], admin: admin || null };
     this._save(all, code);
     return code;
   };
   LocalStore.prototype.load = async function (code) {
     var r = this._all()[code];
-    return r ? JSON.parse(JSON.stringify(r)) : null;
+    if (!r) return null;
+    var copy = JSON.parse(JSON.stringify(r));
+    return { room: copy.room, people: copy.people, votes: copy.votes };
   };
+  // Local mode: the room is removed from this browser. A room that has a token needs the matching one.
+  LocalStore.prototype.deleteRoom = async function (code, admin) {
+    var all = this._all(), r = all[code];
+    if (!r) return false;
+    if (r.admin && r.admin !== admin) return false;
+    delete all[code];
+    this._save(all, code);
+    return true;
+  };
+  // Same three operations as CloudStore, applied to the local bill (same checks as the RPCs).
+  LocalStore.prototype._ledgerApply = function (code, op, id, expense) {
+    var all = this._room(code), r = all[code];
+    if (op !== 'remove') {
+      if (!expense || typeof expense !== 'object' || expense.id !== id) throw new Error('expense id does not match');
+      if (typeof expense.cents !== 'number' || expense.cents !== Math.trunc(expense.cents) ||
+          expense.cents < 1 || expense.cents > 1000000000) throw new Error('expense amount is invalid');
+    }
+    var b = (r.room.bill && typeof r.room.bill === 'object') ? r.room.bill : {};
+    var exps = Array.isArray(b.expenses) ? b.expenses : [];
+    var i = exps.findIndex(function (x) { return x && x.id === id; });
+    if (op === 'add') { if (i >= 0) exps[i] = expense; else exps.push(expense); }
+    else if (op === 'update') { if (i < 0) throw new Error('Expense not found'); exps[i] = expense; }
+    else exps = exps.filter(function (x) { return !(x && x.id === id); });
+    // origin defaults the way the server does it (migration 004, meet_ledger_apply).
+    if (b.origin !== 'ledger' && b.origin !== 'meetup') {
+      b.origin = (b.kind === 'ledger' && !r.room.meet) ? 'ledger' : 'meetup';
+    }
+    b.kind = 'ledger';
+    b.expenses = exps;
+    r.room.bill = b;
+    this._save(all, code);
+  };
+  LocalStore.prototype.ledgerAdd = async function (code, expense) { this._ledgerApply(code, 'add', expense && expense.id, expense); };
+  LocalStore.prototype.ledgerUpdate = async function (code, id, expense) { this._ledgerApply(code, 'update', id, expense); };
+  LocalStore.prototype.ledgerRemove = async function (code, id) { this._ledgerApply(code, 'remove', id, null); };
   LocalStore.prototype.addPerson = async function (code, p) {
     var all = this._room(code);
     var row = { id: uuid(), room_code: code, name: p.name, origin: p.origin || null, venmo: p.venmo || null, created_at: new Date().toISOString() };
@@ -309,5 +387,6 @@
     return { trips: trips, added: added, me: me, name: name };
   }
 
-  root.PintuStore = { createStore: createStore, createLocalStore: createLocalStore, newCode: newCode, parseBackup: parseBackup };
+  root.PintuStore = { createStore: createStore, createLocalStore: createLocalStore, newCode: newCode, parseBackup: parseBackup,
+    newAdminToken: newAdminToken, splitAdminHash: splitAdminHash };
 })(window);

@@ -1058,6 +1058,66 @@ testAsync('api/r: index unreachable -> 302 to the hash route', async () => {
   });
 });
 
+// --- room settings: organizer token, atomic ledger ops (js/store.js loaded in a sandbox) ----
+function loadStore() {
+  const fs = require('fs'), vm = require('vm'), mem = {};
+  const ctx = {
+    console,
+    localStorage: { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } },
+    crypto: require('crypto').webcrypto, btoa,
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/store.js'), 'utf8'), ctx);
+  return ctx.PintuStore;
+}
+const TOKEN = 'AbCdEf0123456789_-xyz';
+const plain = (x) => JSON.parse(JSON.stringify(x));   // sandbox objects come from another realm
+const expense = (id, cents) => ({ id, title: id, cents, payerId: 'p1', among: ['p1', 'p2'], taxTip: false, tipPct: 20 });
+
+test('organizer fragment: ?admin= is split off, the route is kept, a malformed token is ignored', () => {
+  const S = loadStore();
+  assert.deepStrictEqual(plain(S.splitAdminHash('#/r/ABCDEF1234/settings?admin=' + TOKEN)), { hash: '#/r/ABCDEF1234/settings', admin: TOKEN });
+  assert.deepStrictEqual(plain(S.splitAdminHash('#/r/ABCDEF1234?admin=short')), { hash: '#/r/ABCDEF1234', admin: null });
+  assert.deepStrictEqual(plain(S.splitAdminHash('#/r/ABCDEF1234/room')), { hash: '#/r/ABCDEF1234/room', admin: null });
+  assert.deepStrictEqual(plain(S.splitAdminHash('#/r/ABCDEF1234/settings?admin=bad token!')), { hash: '#/r/ABCDEF1234/settings', admin: null });
+});
+
+test('organizer token: 32 base64url characters, different every time', () => {
+  const S = loadStore();
+  const a = S.newAdminToken(), b = S.newAdminToken();
+  assert(/^[A-Za-z0-9_-]{32}$/.test(a), a);
+  assert.notStrictEqual(a, b);
+});
+
+testAsync('LocalStore ledger: add two, update one, remove one, order kept, bill fields kept', async () => {
+  const st = loadStore().createLocalStore();
+  const code = await st.createRoom('Trip', TOKEN);
+  await st.ledgerAdd(code, expense('a', 1000));
+  await st.ledgerAdd(code, expense('b', 2000));
+  await st.ledgerAdd(code, expense('c', 3000));
+  await st.ledgerUpdate(code, 'b', expense('b', 2500));
+  await st.ledgerRemove(code, 'a');
+  const d = await st.load(code);
+  assert.deepStrictEqual(plain(d.room.bill.expenses.map((e) => [e.id, e.cents])), [['b', 2500], ['c', 3000]]);
+  assert.strictEqual(d.room.bill.kind, 'ledger');
+  assert.strictEqual(d.room.bill.origin, 'meetup');
+  assert.strictEqual(d.admin, undefined, 'load never returns the organizer token');
+  await assert.rejects(st.ledgerUpdate(code, 'zz', expense('zz', 1)), /Expense not found/);
+  await assert.rejects(st.ledgerAdd(code, { ...expense('x', 1), cents: 1.5 }), /amount is invalid/);
+  await st.ledgerRemove(code, 'missing');   // removing something already gone is fine
+  assert.strictEqual((await st.load(code)).room.bill.expenses.length, 2);
+});
+
+testAsync('LocalStore.deleteRoom: a room with a token needs the matching token', async () => {
+  const st = loadStore().createLocalStore();
+  const code = await st.createRoom('Trip', TOKEN);
+  assert.strictEqual(await st.deleteRoom(code, 'not-the-token-at-all-really'), false);
+  assert.notStrictEqual(await st.load(code), null);
+  assert.strictEqual(await st.deleteRoom(code, TOKEN), true);
+  assert.strictEqual(await st.load(code), null);
+});
+
 // Sync tests above; async ones (store round-trips) run last, then the verdict.
 (async () => {
   for (const [name, fn] of asyncTests) {
