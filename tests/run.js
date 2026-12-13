@@ -721,6 +721,29 @@ test('planFrom keeps it small; shareText reads like a message', () => {
     'Tonight 7:30 PM: Seahorse, 201 Park Ave S. Closest stop 14 St-Union Sq. Plan: https://p/#/r/ABC');
   assert.strictEqual(Plan.planFrom({ id: 'x', name: 'Y' }, 'me').at, undefined, 'no meeting time when none chosen');
 });
+test('RSVP: summary counts "in" and says "k of N in" once anyone answered; tapping again clears', () => {
+  const people = [{ id: 'a', rsvp: 'in' }, { id: 'b', rsvp: 'maybe' }, { id: 'c', rsvp: 'out' }, { id: 'd' }];
+  assert.deepStrictEqual(Plan.rsvpSummary(people), { k: 1, n: 4, answered: 3, text: '1 of 4 in' });
+  assert.strictEqual(Plan.rsvpSummary([{ id: 'a' }, { id: 'b', rsvp: null }]).text, null, 'nobody answered: no line');
+  assert.strictEqual(Plan.rsvpSummary([{ rsvp: 'out' }, { rsvp: 'in' }, { rsvp: 'in' }]).text, '2 of 3 in');
+  assert.strictEqual(Plan.rsvpSummary([{ rsvp: 'weird' }]).answered, 0, 'unknown values are not answers');
+  assert.strictEqual(Plan.rsvpToggle(null, 'in'), 'in');
+  assert.strictEqual(Plan.rsvpToggle('in', 'in'), null, 'the same answer again clears it');
+  assert.strictEqual(Plan.rsvpToggle('in', 'out'), 'out');
+  assert.strictEqual(Plan.rsvpToggle(null, 'bogus'), null);
+});
+test('RSVP: share text adds "(k of N in)" only through the optional argument', () => {
+  const p = { name: 'Seahorse', address: '201 Park Ave S' };
+  assert.strictEqual(Plan.shareText(p, { lead: 'Tonight', time: '8 PM' }, '14 St-Union Sq', 'https://p/#/r/ABC'),
+    'Tonight: Seahorse, 201 Park Ave S, 8 PM. Closest stop 14 St-Union Sq. Plan: https://p/#/r/ABC');
+  assert.strictEqual(Plan.shareText(p, { lead: 'Tonight', time: '8 PM' }, '14 St-Union Sq', 'https://p/#/r/ABC', '3 of 4 in'),
+    'Tonight: Seahorse (3 of 4 in), 201 Park Ave S, 8 PM. Closest stop 14 St-Union Sq. Plan: https://p/#/r/ABC');
+});
+test('Meet again: last plan label reads "Last: place · stop"', () => {
+  assert.strictEqual(Split.lastPlanLabel({ place: 'Kazunori', stop: '28 St' }), 'Last: Kazunori \u00b7 28 St');
+  assert.strictEqual(Split.lastPlanLabel({ place: 'Kazunori', stop: null }), 'Last: Kazunori');
+  assert.strictEqual(Split.lastPlanLabel(null), null, 'no plan yet: no line');
+});
 test('meeting time: old plans (lock time in at, no lockedAt) have none', () => {
   assert.strictEqual(Plan.meetingAt({ venueId: 'x', at: '2026-01-01T00:00:00Z' }), null);
   assert.strictEqual(Plan.meetingAt(Plan.planFrom({ id: 'x', name: 'Y' }, 'me', '2026-12-14T19:00:00-05:00')), '2026-12-14T19:00:00-05:00');

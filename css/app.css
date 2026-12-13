@@ -623,6 +623,9 @@ dialog h3 { font-size: 18px; color: var(--green); }
 .start-swiping { align-self: stretch; }
 .trip-empty { text-align: center; padding: 36px 12px; color: var(--ink-soft); font-size: 14px; display: flex; flex-direction: column; gap: 14px; align-items: center; }
 .trip-empty p { max-width: 30ch; }
+.trip-item { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.trip-item .trip-again { min-height: 44px; }
+.trip-card .last-plan { color: var(--green-mid); font-weight: 600; }
 
 /* Leaving: one pill shows the time; tapping it reveals the date and time fields. */
 .when-bar.when-row { gap: 6px; }
@@ -751,6 +754,13 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
 .match-wait { margin: -6px 0 10px; font-size: 12.5px; color: var(--ink-soft); }
 
 /* Plan card: my row when I have no starting point yet */
+.plan-row .rsvp-tag { margin-left: 2px; }
+.plan-row.is-out .nm { color: var(--ink-soft); text-decoration: line-through; text-decoration-thickness: 1px; }
+.rsvp-tag { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
+.rsvp-tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); display: block; flex: none; }
+.rsvp-tag.in i { background: var(--green-mid); }
+.rsvp-tag.maybe i { background: var(--gold); }
+.rsvp-tag.out { color: #8A8476; }
 .plan-row .nostart-add { margin-left: auto; flex: none; font-weight: 600; color: var(--coral-ink); text-decoration: underline; text-underline-offset: 2px; }
 /* ------------------------------------------------------------ home: wide-screen landing (>=1024px)
    Phone layout is untouched: the wrappers vanish and the extras stay hidden below 1024px. */
@@ -1153,6 +1163,17 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
 .ticket .plan-rows { margin-top: 4px; padding-top: 10px; border-top: 1px dashed #DED8C6; gap: 8px; }
 .ticket .plan-row .nm { font-size: 14px; }
 .ticket .plan-row .mins { font-size: 14px; }
+.rsvp { display: flex; flex-direction: column; gap: 8px; margin: 12px 16px 0; min-width: 0; }
+.rsvp-q { font-size: 13px; font-weight: 700; color: #4C5C5B; }
+.rsvp-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.rsvp-btn {
+  min-height: 44px; padding: 0 8px; border-radius: 999px; border: 1.5px solid #0F3D36; background: #FFFDF6; color: #0F3D36;
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.rsvp-btn.out { border-color: #DED8C6; color: #4C5C5B; }
+.rsvp-btn[aria-pressed="true"] { background: #0F3D36; color: #FFFFFF; }
+.rsvp-btn.out[aria-pressed="true"] { background: #FFFDF6; color: #A3472C; border-color: #A3472C; box-shadow: inset 0 0 0 1px #A3472C; }
+.rsvp-btn:focus-visible { outline: 2px solid #0F3D36; outline-offset: 2px; }
 .ticket-tiles { display: grid; gap: 8px; margin: 12px 16px 0; }
 .ticket-tile {
   min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;

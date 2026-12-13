@@ -7,7 +7,9 @@
  *   meetingAt(plan)                 the meeting ISO time, or null (plans locked before the time picker have none)
  *   meetWhen(plan, nowMs)           {lead, time, head, eyebrow} for a timed plan, else null
  *   icsFor(plan, opts)              RFC 5545 calendar file text (CRLF), or null without a time
- *   shareText(plan, when, stop, url)
+ *   shareText(plan, when, stop, url, rsvpText)
+ *   rsvpSummary(people)           {k, n, answered, text}: "3 of 4 in" once anyone answered
+ *   rsvpToggle(current, tapped)   the RSVP to save when a button is tapped (tapping the same one clears it)
  *   seedSeen(stored, matchIds, planId) first-open seed for the "matches already celebrated" list
  *   nyParts / addDays / dayDiff / weekday / meetingIso / timeChips / clockText / dayLabel
  *                                   New York wall-clock helpers for the lock sheet
@@ -151,14 +153,30 @@
 
   // when: {lead: 'Tonight' | 'Fri' | 'Now', time: '8 PM' | ''}. With timed: true the time
   // reads right after the lead: "Tonight 7:30 PM: Kazunori, 15 West 28 Street."
-  function shareText(plan, when, stop, url) {
+  function shareText(plan, when, stop, url, rsvpText) {
     var timed = !!(when && when.timed && when.time);
     var head = (when && when.lead ? when.lead : 'Tonight') + (timed ? ' ' + when.time : '');
-    var s = head + ': ' + plan.name + (plan.address ? ', ' + plan.address : '') +
+    var s = head + ': ' + plan.name + (rsvpText ? ' (' + rsvpText + ')' : '') + (plan.address ? ', ' + plan.address : '') +
       (!timed && when && when.time ? ', ' + when.time : '') + '.';
     if (stop) s += ' Closest stop ' + stop + '.';
     if (url) s += ' Plan: ' + url;
     return s;
+  }
+
+  // "Are you in?" answers: people[].rsvp is 'in' | 'maybe' | 'out' | null (null or missing = no answer).
+  // text is "3 of 4 in" once at least one person has answered, else null.
+  function rsvpSummary(people) {
+    var list = people || [], k = 0, answered = 0;
+    list.forEach(function (p) {
+      if (p && p.rsvp === 'in') k++;
+      if (p && (p.rsvp === 'in' || p.rsvp === 'maybe' || p.rsvp === 'out')) answered++;
+    });
+    return { k: k, n: list.length, answered: answered, text: answered ? k + ' of ' + list.length + ' in' : null };
+  }
+  // Tapping the answer you already gave clears it; any other button sets it.
+  function rsvpToggle(current, tapped) {
+    if (tapped !== 'in' && tapped !== 'maybe' && tapped !== 'out') return null;
+    return current === tapped ? null : tapped;
   }
 
   // RFC 5545 text escaping: backslash first, then ; , and newlines.
@@ -242,6 +260,7 @@
     planFrom: planFrom, meetingAt: meetingAt, meetWhen: meetWhen, icsFor: icsFor, shareText: shareText, seedSeen: seedSeen,
     nyParts: nyParts, addDays: addDays, dayDiff: dayDiff, weekday: weekday, meetingIso: meetingIso,
     timeChips: timeChips, clockText: clockText, dayLabel: dayLabel,
+    rsvpSummary: rsvpSummary, rsvpToggle: rsvpToggle,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PintuPlan = api;

@@ -239,6 +239,12 @@
   }
   var money_ = money;
 
+  /** "Last: Kazunori · 28 St" for a trip card, from the last plan saved on it ({place, stop}), or null. */
+  function lastPlanLabel(lp) {
+    if (!lp || !lp.place) return null;
+    return 'Last: ' + lp.place + (lp.stop ? ' \u00b7 ' + lp.stop : '');
+  }
+
   /** Signed balance for a chip: '+$124.11' (owed), '\u2212$59.45' (owes), '$0.00' (square). */
   function signedMoney(cents) {
     if (!cents) return money(0);
@@ -258,7 +264,7 @@
     originOf: originOf, mergeLedger: mergeLedger,
     money: money, signedMoney: signedMoney, youLine: youLine,
     parseMoney: parseMoney, parseTipPct: parseTipPct, venmoLink: venmoLink,
-    roomVenue: roomVenue, tripSummary: tripSummary, tripStatus: tripStatus };
+    roomVenue: roomVenue, tripSummary: tripSummary, tripStatus: tripStatus, lastPlanLabel: lastPlanLabel };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PintuSplit = api;
 })(typeof window !== 'undefined' ? window : this);

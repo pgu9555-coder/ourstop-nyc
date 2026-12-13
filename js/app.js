@@ -188,9 +188,17 @@
     if (!code || !d || !d.room || isDemo(code)) return null;
     var list = loadTrips(), t = list.filter(function (x) { return x.code === code; })[0];
     if (!t) return null;
-    var sum = Split.tripSummary(d, me);
-    if (JSON.stringify(t.sum) === JSON.stringify(sum) && t.name === d.room.name && t.kind === sum.kind) return t;
-    t.sum = sum; t.name = d.room.name; t.kind = sum.kind;
+    var sum = Split.tripSummary(d, me), meet = d.room.meet;
+    // The last plan stays on the trip after "Change plan" (it is what "Meet again" starts from).
+    var lastPlan = meet && meet.plan && meet.plan.name
+      ? { place: String(meet.plan.name).slice(0, 60), stop: meet.name ? String(meet.name).slice(0, 60) : null }
+      : (t.lastPlan || null);
+    var others = (d.people || []).filter(function (p) { return p.id !== me; }).slice(0, 20)
+      .map(function (p) { return { name: String(p.name).slice(0, 40), origin: p.origin || null }; });
+    var same = JSON.stringify([t.sum, t.name, t.kind, t.lastPlan || null, t.people || null]) ===
+      JSON.stringify([sum, d.room.name, sum.kind, lastPlan, others]);
+    if (same) return t;
+    t.sum = sum; t.name = d.room.name; t.kind = sum.kind; t.lastPlan = lastPlan; t.people = others;
     saveTrips(list);
     return t;
   }
@@ -624,9 +632,12 @@
 
     function row(t) {
       var ledger = t.kind === 'ledger';
-      return '<a class="card-link trip-card" href="#/r/' + esc(t.code) + (ledger ? '/ledger' : '') + '" data-trip="' + esc(t.code) + '">' +
+      var card = '<a class="card-link trip-card" href="#/r/' + esc(t.code) + (ledger ? '/ledger' : '') + '" data-trip="' + esc(t.code) + '">' +
         '<span class="tile ' + (ledger ? 'pink' : 'blue') + '">' + icon(ledger ? 'receipt' : 'pin') + '</span>' +
         tripStatusHTML(t) + '</a>';
+      if (ledger) return card;
+      return '<div class="trip-item">' + card +
+        '<button class="btn btn-outline btn-block trip-again" type="button" data-act="meet-again" data-code="' + esc(t.code) + '">Meet again</button></div>';
     }
     var body = '';
     if (!all.length) {
@@ -666,11 +677,47 @@
   // Name, one status line and a badge: "Matched: Lucali" / "You owe $38.66" / "Settled".
   function tripStatusHTML(t) {
     var st = Split.tripStatus(t.sum, t.kind);
+    var last = Split.lastPlanLabel(t.lastPlan);
     return '<span class="trip-status"><span class="txt"><span class="t">' + esc(t.name) + '</span>' +
+      (last ? '<span class="s last-plan">' + esc(last) + '</span>' : '') +
       '<span class="s">' + esc(st.sub) + ' · room <span class="num">' + esc(t.code) + '</span></span></span>' +
       (st.pill ? '<span class="pill ' + st.tone + '" title="' + esc(st.pill) + '">' + esc(st.pill) + '</span>' : '') + '</span>';
   }
 
+
+  // Meet again: a new room with the same name and people (their names and starting points), and
+  // this browser stays the same person. The old room is read first; if it is gone, the names
+  // saved on the trip are used. A failed read stops here rather than making a half-empty room.
+  var meetingAgain = false;
+  async function meetAgain(oldCode) {
+    if (meetingAgain || isDemo(oldCode)) return;
+    var trip = loadTrips().filter(function (t) { return t.code === oldCode; })[0];
+    if (!trip) return;
+    meetingAgain = true;
+    try {
+      var old = await store.load(oldCode);
+      var meId = getMe(oldCode), meRow = old && meId ? old.people.filter(function (p) { return p.id === meId; })[0] : null;
+      var myName = meRow ? meRow.name : savedName();
+      if (!myName) { toast('Join the meetup first, then try again.'); return; }
+      var roster = old
+        ? old.people.map(function (p) { return { name: p.name, origin: p.origin || null, venmo: p.venmo || null, self: p === meRow }; })
+        : (trip.people || []).map(function (p) { return { name: p.name, origin: p.origin || null, venmo: null, self: false }; });
+      if (!roster.some(function (p) { return p.self; })) roster.unshift({ name: myName, origin: null, venmo: null, self: true });
+      var admin = window.PintuStore.newAdminToken();
+      var code = await store.createRoom((old && old.room.name) || trip.name || (myName + '’s meetup'), admin);
+      lsSet(adminKey(code), admin);
+      var me = null;
+      for (var i = 0; i < roster.length; i++) {
+        var r = roster[i], row = await store.addPerson(code, { name: r.name, origin: r.origin, venmo: r.venmo });
+        if (r.self) me = row;
+      }
+      setMe(code, me.id);
+      await store.updateRoom(code, { bill: { hostId: me.id } });
+      toast('New meetup with the same group');
+      location.hash = '#/r/' + code;
+    } catch (err) { fail(err); }
+    finally { meetingAgain = false; }
+  }
 
   // ------------------------------------------------------------ meetup room: create / join
   function renderMeet() {
@@ -1634,10 +1681,37 @@
     var idx = stationIdx[meet.station];
     return idx !== undefined && subway ? tripsTo(idx) : null;
   }
+  // "Are you in?" (people[].rsvp). Only the three answers count; anything else reads as no answer.
+  function rsvpOf(p) { return p && (p.rsvp === 'in' || p.rsvp === 'maybe' || p.rsvp === 'out') ? p.rsvp : null; }
+  function rsvpTagHTML(rs) {
+    var label = rs === 'out' ? 'can\'t' : rs;
+    return '<span class="rsvp-tag ' + rs + '">' + (rs === 'out' ? '' : '<i aria-hidden="true"></i>') + label + '</span>';
+  }
+  function rsvpRowHTML(me) {
+    var cur = rsvpOf(peopleList()[personIndex(me)]);
+    var opts = [['in', 'I\'m in'], ['maybe', 'Maybe'], ['out', 'Can\'t']];
+    return '<div class="rsvp" role="group" aria-label="Are you in?"><span class="rsvp-q">Are you in?</span><div class="rsvp-seg">' +
+      opts.map(function (o) {
+        return '<button class="rsvp-btn ' + o[0] + '" type="button" data-act="rsvp" data-rsvp="' + o[0] + '" aria-pressed="' + (cur === o[0]) + '">' + o[1] + '</button>';
+      }).join('') + '</div></div>';
+  }
+  // Saves the answer at once (the same tap again clears it). The room's change signal then re-renders everyone.
+  async function setRsvp(value) {
+    var pid = S.me, p = pid && peopleList()[personIndex(pid)];
+    if (!p) return;
+    var next = Plan.rsvpToggle(rsvpOf(p), value), code = S.code;
+    p.rsvp = next;   // optimistic
+    S.lockFocus = '.rsvp [data-act="rsvp"][data-rsvp="' + (next || value) + '"]';
+    render();
+    try { await storeFor(code).updatePerson(pid, { rsvp: next }); }
+    catch (err) { fail(err); refresh(); }
+  }
   function routeRowsHTML(meet, trips) {
     var rows = peopleList().map(function (p, i) {
       var k = trips ? trips.ids.indexOf(p.id) : -1;
-      return '<li class="plan-row">' + avatar(p, i, 'xs') + '<span class="nm">' + esc(p.name) + (p.id === S.me ? '<span class="tag-you">You</span>' : '') + '</span>' +
+      var rs = rsvpOf(p);
+      return '<li class="plan-row' + (rs === 'out' ? ' is-out' : '') + '">' + avatar(p, i, 'xs') + '<span class="nm">' + esc(p.name) + (p.id === S.me ? '<span class="tag-you">You</span>' : '') + '</span>' +
+        (rs ? rsvpTagHTML(rs) : '') +
         (k >= 0
           ? '<span class="via">' + legsHTML(trips.paths[k]) + '</span><span class="mins num">' + mins(trips.times[k]) + ' min</span>'
           : p.id === S.me
@@ -1685,19 +1759,20 @@
     var tiles = '<a class="ticket-tile" href="' + esc(directionsLink(plan)) + '" target="_blank" rel="noopener">' + icon('route') + '<span>Directions</span></a>' +
       '<a class="ticket-tile" data-act="match-split" href="' + ledgerHref() + '">' + icon('dollar') + '<span>Split bill</span></a>' +
       (meetingAt ? '<button class="ticket-tile" type="button" data-act="add-calendar">' + icon('cal') + '<span>Calendar</span></button>' : '');
-    var n = people.length;
+    var n = people.length, rsvp = Plan.rsvpSummary(people);
     show('<main class="screen plan-screen">' + head +
       '<div class="content plan-ticket">' +
         '<div class="plan-hero">' + venueArtOpen(v) + '</div><span class="plan-pill">' + esc(pill) + '</span></div>' +
         '<section class="ticket" aria-label="Plan ticket">' +
           '<div class="ticket-top"><span class="ticket-when">' + esc(w.timed ? w.head : 'Leaving now') + '</span>' +
-            '<span class="ticket-ppl num">' + n + (n === 1 ? ' person' : ' people') + '</span></div>' +
+            '<span class="ticket-ppl num">' + (rsvp.answered ? rsvp.text : n + (n === 1 ? ' person' : ' people')) + '</span></div>' +
           '<h2 class="ticket-name" id="planTitle" tabindex="-1">' + esc(plan.name) + '</h2>' +
           '<div class="ticket-addr">' + addr + '</div>' +
           (res ? '<a class="ticket-web" href="' + esc(res.href) + '" target="_blank" rel="noopener">' + esc(res.label) + '</a>' : '') +
           (spread !== null ? '<div class="ticket-spread">' + icon('clock', 'sm') + 'Everyone arrives within ' + spread + (spread === 1 ? ' minute' : ' minutes') + '</div>' : '') +
           routeRowsHTML(meet, trips) +
         '</section>' +
+        (S.me ? rsvpRowHTML(S.me) : '') +
         '<div class="ticket-tiles" style="grid-template-columns:repeat(' + (meetingAt ? 3 : 2) + ',1fr)">' + tiles + '</div>' +
       '</div>' +
       '<div class="plan-foot"><div class="plan-foot-in">' +
@@ -1872,7 +1947,9 @@
     if (!plan) return;
     var w = planWhen();
     var demo = isDemo(S.code);   // a demo room lives only in this browser: a link would open nothing elsewhere
-    var text = Plan.shareText(plan, { lead: w.lead, time: w.time, timed: w.timed }, S.data.room.meet.name, demo ? null : roomUrl(S.code) + '/room');
+    var rs = Plan.rsvpSummary(peopleList());
+    var text = Plan.shareText(plan, { lead: w.lead, time: w.time, timed: w.timed }, S.data.room.meet.name, demo ? null : roomUrl(S.code) + '/room',
+      rs.k > 0 ? rs.text : null);
     if (demo) text += ' (demo room — start a real meetup to share a link)';
     if (navigator.share) {
       try { await navigator.share({ title: plan.name + ' · OurStop', text: text }); return; }
@@ -3099,6 +3176,8 @@
   // ------------------------------------------------------------ actions
   var ACTIONS = {
     'trip-filter': function (t) { S.tripFilter = t.dataset.f; renderTrips(); },
+    'meet-again': function (t) { meetAgain(t.dataset.code); },
+    'rsvp': function (t) { setRsvp(t.dataset.rsvp); },
     'food-more': function () { S.foodMore = !S.foodMore; render(); },
     'when-now': function () { S.whenOpen = false; setWhen(null); },
     'when-pick': function () {
