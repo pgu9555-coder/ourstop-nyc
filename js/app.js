@@ -1879,7 +1879,7 @@
             '<button class="round-btn dice" type="button" data-act="dice" aria-label="Pick a random place for me">' + icon('dice') + '</button>' +
             '<button class="round-btn like" type="button" data-act="vote" data-v="' + esc(v.id) + '" data-vote="1" aria-label="I\'d go to ' + esc(v.name) + '">' + icon('heart') + '</button>' +
           '</div>' +
-          '<p class="footer-note" style="margin-top:0">A place everyone who has swiped likes becomes a match. Undo: Backspace.</p>';
+          '<p class="footer-note" style="margin-top:0">A place everyone who has swiped likes becomes a match.<span class="kbd-hint"> Undo: Backspace.</span></p>';
       } else {
         body = '<div class="panel"><div class="empty">' + (filter === 'all' && !S.foodOpen ? 'You\'ve seen all the places near ' + esc(meet.name) + '.' : 'No more places match this filter.') +
           '</div>' + (lastUndo() ? undoButtonHTML('btn btn-outline btn-block', true) : '') + (S.venueRadius < 1000 && !(list[0] && list[0].src === 'nyc') ? '<button class="btn btn-outline btn-block" type="button" data-act="wider">Show places a bit farther away</button>' : '') +

@@ -652,10 +652,11 @@ dialog h3 { font-size: 18px; color: var(--green); }
 
 /* ---------- misc ---------- */
 /* Demo room: slim strip under the top bar on every screen. */
-.demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 16px 8px; padding: 4px 10px; min-height: 36px;
-  background: var(--gold-tint); color: var(--gold-ink); border-radius: var(--r-md); font-size: 12px; font-weight: 500; }
-.demo-banner span { min-width: 0; }
-.demo-banner a { color: var(--gold-ink); font-weight: 700; white-space: nowrap; min-height: 32px; display: inline-flex; align-items: center; }
+/* Compact one-line pill: text on the left, the link on the right. */
+.demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 16px 8px; padding: 0 6px 0 12px; height: 36px;
+  background: var(--gold-tint); color: var(--gold-ink); border-radius: 999px; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.demo-banner span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.demo-banner a { flex: none; color: var(--gold-ink); font-weight: 700; white-space: nowrap; display: inline-flex; align-items: center; }
 .notice { background: var(--green-tint); border-radius: var(--r-md); padding: 10px 12px; font-size: 13px; }
 .error { background: var(--coral-tint); color: var(--coral-ink); border-radius: var(--r-md); padding: 10px 12px; font-size: 13.5px; }
 /* Toasts sit at the top, just under the sticky header, so they never cover bottom controls.
@@ -951,4 +952,25 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
   .video-modal { padding: 0; background: #0b1615; }
   .video-modal video { width: 100vw; height: 100vh; height: 100dvh; max-width: none; aspect-ratio: auto; border-radius: 0; object-fit: contain; background: #F6F3EA; }
   .video-modal-x { top: calc(12px + env(safe-area-inset-top)); }
+}
+
+/* ---------- keyboard hints ---------- */
+/* Keys only mean something with a keyboard: touch screens do not show them. */
+@media (hover: none) and (pointer: coarse) {
+  .kbd-hint { display: none; }
+}
+
+/* ---------- Tap targets on touch screens ---------- */
+/* Every control a thumb can hit is at least 44px tall. Text stays centred:
+ * the boxes grow, the labels do not move. Desktop with a mouse keeps its sizes. */
+@media (max-width: 1023px), (hover: none) and (pointer: coarse) {
+  .tabbar a { min-height: 44px; }
+  .room-pill { height: 44px; }
+  .btn-sm { min-height: 44px; height: 44px; }
+  .chip, .filters .chip, .filters.sub .chip { min-height: 44px; height: 44px; }
+  .venue-links a, .venue-links .btn { min-height: 44px; height: 44px; }
+  .demo-watch { min-height: 44px; }
+  .demo-try { min-height: 44px; display: inline-flex; align-items: center; }
+  /* The link keeps its place; its padding makes the tap area 44px without making the pill taller. */
+  .demo-banner a { padding: 14px 8px; margin: -14px -8px; }
 }
