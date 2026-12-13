@@ -286,7 +286,7 @@
   }
   // Every demo-room screen says so, right under its top bar.
   function withDemoBanner(html) {
-    var banner = '<div class="demo-banner" role="note"><span>Demo room · nothing leaves this phone</span>' +
+    var banner = '<div class="demo-banner" role="note"><span>Demo · stays on this phone</span>' +
       '<a href="#/meet">Start a real meetup</a></div>';
     var i = html.indexOf('</header>');
     if (i >= 0) return html.slice(0, i + 9) + banner + html.slice(i + 9);
