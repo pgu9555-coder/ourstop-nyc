@@ -809,6 +809,7 @@
   function render() {
     if (!S.data || !S.code) return;
     if (isBusy()) { S.dirty = true; return; }
+    if (S.route !== 'food') S.filtersOpen = false;   // the sheet belongs to the Pick a spot screen
     S.dirty = false;
     noteTripSummary(S.code, S.data, S.me);   // keeps the My trips status current
     var R = {
@@ -1547,7 +1548,8 @@
     catch (e) { prompt('Copy the plan:', text); }
   }
 
-  // "Ana ✓ · Ben 12/192 · Cai —" under the Pick a spot title. Tapping someone
+  // Overlapping avatars for who is swiping, with one short line ("3 of 4 swiping").
+  // The per-person counts go in the title and on each avatar's label. Tapping someone
   // who hasn't voted shares a nudge with the invite link.
   function voteProgressHTML(list) {
     var people = peopleList();
@@ -1555,16 +1557,23 @@
     // The deck is the "All" filter (meals; cafés and dessert are opt-in), same as the n / N counter.
     var deck = list ? list.filter(function (v) { return !Places.NOT_MEALS[Places.topGroup(v.group || Places.groupOf(v.cuisine, v.kind))]; }) : null;
     var prog = Plan.progress(people.map(function (p) { return p.id; }), S.data.votes, deck ? deck.map(function (v) { return v.id; }) : null);
-    return '<div class="vote-progress" role="group" aria-label="Who has swiped" tabindex="0">' + people.map(function (p, i) {
-      var g = prog[p.id], mark, sr;
-      if (g.state === 'done') { mark = '<span class="vp-s done" aria-hidden="true">✓</span>'; sr = 'finished'; }
-      else if (g.state === 'progress') { mark = '<span class="vp-s num" aria-hidden="true">' + g.n + (g.N ? '/' + g.N : '') + '</span>'; sr = g.n + (g.N ? ' of ' + g.N : '') + ' places'; }
-      else { mark = '<span class="vp-s none" aria-hidden="true">—</span>'; sr = 'no votes yet'; }
-      var inner = avatar(p, i, 'xs') + '<span class="vp-n">' + esc(p.name) + '</span>' + mark;
-      return (i ? '<span class="vp-sep" aria-hidden="true">·</span>' : '') + (g.state === 'none' && p.id !== S.me
-        ? '<button type="button" class="vp-item nudge" data-act="nudge" data-id="' + esc(p.id) + '" aria-label="' + esc(p.name) + ': ' + sr + '. Nudge ' + esc(p.name) + '">' + inner + '</button>'
-        : '<span class="vp-item" role="img" aria-label="' + esc(p.name) + ': ' + sr + '">' + inner + '</span>');
-    }).join('') + '</div>';
+    var started = 0, done = 0, detail = [];
+    var faces = people.map(function (p, i) {
+      var g = prog[p.id], sr, av = avatar(p, i, 'vp-av');
+      if (g.state !== 'none') started++;
+      if (g.state === 'done') done++;
+      if (g.state === 'done') sr = 'finished';
+      else if (g.state === 'progress') sr = g.n + (g.N ? ' of ' + g.N : '') + ' places';
+      else sr = 'no votes yet';
+      detail.push(p.name + ': ' + sr);
+      if (g.state === 'none' && p.id !== S.me) {
+        return '<button type="button" class="vp-face nudge" data-act="nudge" data-id="' + esc(p.id) + '" aria-label="' + esc(p.name) + ': ' + sr + '. Nudge ' + esc(p.name) + '">' + av + '</button>';
+      }
+      return '<span class="vp-face' + (g.state === 'done' ? ' done' : '') + '" role="img" aria-label="' + esc(p.name) + ': ' + sr + '">' + av + '</span>';
+    }).join('');
+    var line = done === people.length ? 'Everyone has finished' : started === 0 ? 'Nobody has swiped yet' : started + ' of ' + people.length + ' swiping';
+    return '<div class="vote-progress" role="group" aria-label="Who has swiped" title="' + esc(detail.join(' · ')) + '">' +
+      '<div class="vp-faces">' + faces + '</div><span class="vp-text">' + line + '</span></div>';
   }
 
   // ------------------------------------------------------------ undo (this device's votes)
@@ -1740,6 +1749,40 @@
     return '<div class="filters" role="group" aria-label="Filter places">' + row + '</div>' + sub;
   }
 
+  // Swipe screen v2: one strip shows the active filter and a Filters button. The chips
+  // themselves (foodFiltersHTML) live in a bottom sheet, so their click handlers stay the same.
+  function filterLabel(filter) {
+    if (filter.indexOf('g:') === 0) {
+      var g = Places.GROUPS.filter(function (x) { return x.id === filter.slice(2); })[0];
+      return g ? g.label : 'All';
+    }
+    if (filter.indexOf('s:') === 0) return Places.SUB_LABEL[filter.slice(2)] || 'All';
+    return 'All';
+  }
+  function filterBarHTML(list, filter, t) {
+    var n = list ? list.filter(function (v) { return matchesFood(v, filter, t); }).length : 0;
+    var active = (filter !== 'all' ? 1 : 0) + (S.foodOpen ? 1 : 0);
+    var now = esc(filterLabel(filter)) + (list ? ' <span class="chip-n num">' + n + '</span>' : '') + (S.foodOpen ? ' · Open then' : '');
+    return '<div class="filter-bar">' +
+      '<span class="chip on filter-now" aria-label="Showing ' + esc(filterLabel(filter)) + ', ' + n + ' places' + (S.foodOpen ? ', open then' : '') + '">' + now + '</span>' +
+      '<button class="chip filter-open" type="button" data-act="filters-open" aria-haspopup="dialog"' +
+        (active ? ' aria-label="Filters, ' + active + ' active"' : '') + '>Filters' +
+        (active ? '<span class="filter-count num"> · ' + active + '</span>' : '') + '</button></div>';
+  }
+  function filterSheetHTML(list, filter) {
+    return '<div class="sheet-backdrop" data-act="filters-close" aria-hidden="true"></div>' +
+      '<div class="filter-sheet" role="dialog" aria-modal="true" aria-labelledby="filterSheetTitle">' +
+        '<div class="sheet-grab" aria-hidden="true"></div>' +
+        '<div class="sheet-head"><h2 id="filterSheetTitle">Filters</h2>' +
+          '<button class="sheet-x" type="button" data-act="filters-close" aria-label="Close filters">' + icon('x') + '</button></div>' +
+        '<div class="sheet-body">' + foodFiltersHTML(list, filter) + '</div>' +
+      '</div>';
+  }
+  function closeFilters() {
+    S.filtersOpen = false; S.filterFocus = 'button';
+    render();
+  }
+
   // One place for every vote: buttons, swipes and arrow keys. Optimistic, so the
   // next card shows at once; the store is updated in the background.
   async function castVote(venueId, vote) {
@@ -1839,7 +1882,7 @@
     var myVotes = {};
     (S.data.votes || []).forEach(function (v) { if (v.person_id === S.me) myVotes[v.venue_id] = v.vote; });
     var filter = S.foodFilter || 'all';
-    var filters = foodFiltersHTML(list, filter);
+    var filters = filterBarHTML(list, filter, t);
 
     var body = '';
     var seen = 0, card = '', queue = null, deckTotal = 0, deckSeen = 0;
@@ -1875,27 +1918,28 @@
           venueArtOpen(v) +
             (status ? '<span class="pill-tl ' + (status.cls === 'open' ? 'open' : 'closed') + '">' + esc(status.text) + '</span>' : '') +
             '<span class="pill-tr num">' + walk + ' min walk</span></div>' +
-          '<div class="venue-body">' +
-            '<div><div class="eyebrow-c">' + esc(cuisineText(v)) + '</div>' +
+          '<div class="venue-overlay">' +
+            '<div class="eyebrow-c">' + esc(cuisineText(v)) + '</div>' +
             '<h2>' + esc(v.name) + '</h2>' +
-            '<div class="sub">' + (v.address ? esc(v.address) + ' · near ' + esc(meet.name) : esc(walk + ' min walk from ' + meet.name)) + '</div></div>' +
+            '<div class="sub">' + (v.address ? esc(v.address) + ' · near ' + esc(meet.name) : esc(walk + ' min walk from ' + meet.name)) + '</div>' +
             '<div class="venue-tags">' +
               (liked ? '<span class="tag-liked">' + icon('heart', 'sm') + liked + (liked === 1 ? ' friend' : ' friends') + ' liked this</span>' : '') +
-              (v.adults ? '<span style="background:var(--pink-tint);color:var(--pink-ink)">21+</span>' : '') +
-              (v.grade ? '<span style="background:var(--gold-tint);color:var(--gold-ink)">Grade ' + esc(v.grade) + '</span>' : '') +
-              (reserve && v.src !== 'nyc' ? '<span style="background:var(--blue-tint);color:var(--blue-ink)">Takes reservations</span>' : '') +
-              (safeUrl(v.website) && v.src !== 'nyc' ? '<span style="background:var(--line-soft);color:var(--ink-soft)">Has a website</span>' : '') + '</div>' +
-            '<div class="venue-links">' +
-              '<a href="' + esc(Places.googleMapsLink(v)) + '" target="_blank" rel="noopener">Map</a>' +
-              (v.src === 'nyc' ? venueSiteLinks(v)
-                : (reserve ? bookingLinksHTML(v, t) : (safeUrl(v.website) ? '<a href="' + esc(safeUrl(v.website)) + '" target="_blank" rel="noopener">Website</a>' : ''))) +
-            '</div></div></article>';
-        body = '<div class="deck"><div class="stack-wrap"><div class="stack-back b2"></div><div class="stack-back b1"></div>' + card + '</div></div>' +
+              (v.adults ? '<span>21+</span>' : '') +
+              (v.grade ? '<span>Grade ' + esc(v.grade) + '</span>' : '') +
+              (reserve && v.src !== 'nyc' ? '<span>Takes reservations</span>' : '') +
+              (safeUrl(v.website) && v.src !== 'nyc' ? '<span>Has a website</span>' : '') + '</div>' +
+          '</div></article>';
+        // Map and booking/website links sit under the card, not on it.
+        var links = '<a href="' + esc(Places.googleMapsLink(v)) + '" target="_blank" rel="noopener">Map</a>' +
+          (v.src === 'nyc' ? venueSiteLinks(v)
+            : (reserve ? bookingLinksHTML(v, t) : (safeUrl(v.website) ? '<a href="' + esc(safeUrl(v.website)) + '" target="_blank" rel="noopener">Website</a>' : '')));
+        body = '<div class="deck"><div class="stack-wrap"><div class="stack-back b2"></div><div class="stack-back b1"></div>' + card + '</div>' +
+          '<div class="venue-links">' + links + '</div>' +
           '<div class="round-controls">' + undoButtonHTML('round-btn undo') +
             '<button class="round-btn skip" type="button" data-act="vote" data-v="' + esc(v.id) + '" data-vote="-1" aria-label="Pass on ' + esc(v.name) + '">' + icon('x') + '</button>' +
             '<button class="round-btn dice" type="button" data-act="dice" aria-label="Pick a random place for me">' + icon('dice') + '</button>' +
             '<button class="round-btn like" type="button" data-act="vote" data-v="' + esc(v.id) + '" data-vote="1" aria-label="I\'d go to ' + esc(v.name) + '">' + icon('heart') + '</button>' +
-          '</div>' +
+          '</div></div>' +
           '<p class="footer-note" style="margin-top:0">A place everyone who has swiped likes becomes a match.<span class="kbd-hint"> Undo: Backspace.</span></p>';
       } else {
         body = '<div class="panel"><div class="empty">' + (filter === 'all' && !S.foodOpen ? 'You\'ve seen all the places near ' + esc(meet.name) + '.' : 'No more places match this filter.') +
@@ -1928,11 +1972,17 @@
       if (ae.classList.contains('venue-card')) keepFocus = '.venue-card';
       else if (ae.closest('.round-controls')) keepFocus = '.round-controls [data-act="' + ae.dataset.act + '"]' + (ae.dataset.vote ? '[data-vote="' + ae.dataset.vote + '"]' : '');
       else if (ae.dataset.act === 'undo') keepFocus = '[data-act="undo"]';
+      else if (ae.closest && ae.closest('.filter-sheet')) {
+        keepFocus = ae.classList.contains('sheet-x') ? '.filter-sheet .sheet-x'
+          : ae.dataset.f ? '.filter-sheet [data-f="' + ae.dataset.f + '"]' : '.filter-sheet [data-act="food-more"]';
+      }
     }
+    if (!keepFocus && S.filtersOpen) keepFocus = '.filter-sheet .sheet-x';
     var wasOpen = !!$app.querySelector('.match-overlay');
+    var sheet = S.filtersOpen ? filterSheetHTML(list, filter) : '';
     show('<main class="screen">' + head + '<div class="content">' + planCardHTML() + voteProgressHTML(list) + filters + body +
       '<h3 class="section-label" style="margin-top:6px">Group picks</h3>' + picksHTML + '</div></main>' +
-      (celebrate ? matchCelebrationHTML(celebrate) : ''));
+      sheet + (celebrate ? matchCelebrationHTML(celebrate) : ''));
     if (celebrate) {
       keepFocus = false;
       // Focus the dialog when it first appears, and again after a redraw while open if focus
@@ -1951,9 +2001,15 @@
     if (keepFocus) {
       var c = $app.querySelector(keepFocus);
       if (c && c.disabled) c = null;   // e.g. Undo with nothing left to undo
-      c = c || $app.querySelector('.venue-card') || $app.querySelector('.content .panel button, .content .panel a');
+      c = c || (S.filtersOpen ? null : $app.querySelector('.venue-card')) || $app.querySelector('.content .panel button, .content .panel a');
       if (!c) { c = $app.querySelector('.content .empty'); if (c) c.tabIndex = -1; }
       if (c) c.focus({ preventScroll: true });
+    }
+    // Opening or closing the sheet moves focus into it, or back to its Filters button.
+    if (S.filterFocus) {
+      var fb = S.filtersOpen ? $app.querySelector('.filter-sheet .sheet-x') : $app.querySelector('.filter-bar .filter-open');
+      if (fb) fb.focus({ preventScroll: true });
+      S.filterFocus = null;
     }
     // Tell screen readers when the top card changes (#app itself is not a live region).
     if (list && S.me) {
@@ -2668,12 +2724,16 @@
       } catch (err) { fail(err); refresh(); }
     },
     'food-filter': function (t) {
-      var f = t.dataset.f;
+      var f = t.dataset.f, wasOpen = S.filtersOpen;
       if (f === 'open') S.foodOpen = !S.foodOpen;
       else if (f === 'reset') { S.foodFilter = 'all'; S.foodOpen = false; }
       else S.foodFilter = f;
+      // Choosing a chip in the Filters sheet applies it and closes the sheet.
+      S.filtersOpen = false; S.filterFocus = wasOpen ? 'button' : null;
       S.pickId = null; render();
     },
+    'filters-open': function () { S.filtersOpen = true; S.filterFocus = 'sheet'; render(); },
+    'filters-close': function () { closeFilters(); },
     'retry': function () { S.venueError = ''; render(); },
     'wider': function () { S.venueRadius = 1000; render(); },
     'dice': function () {
@@ -2744,6 +2804,15 @@
   };
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && $app.querySelector('.match-overlay')) dismissMatch();
+    else if (e.key === 'Escape' && S.filtersOpen && $app.querySelector('.filter-sheet')) { e.preventDefault(); closeFilters(); }
+    if (e.key === 'Tab' && $app.querySelector('.filter-sheet')) {   // keep Tab inside the Filters sheet
+      var fs = Array.prototype.slice.call($app.querySelectorAll('.filter-sheet button:not([disabled])'));
+      if (fs.length) {
+        var fa = document.activeElement, fF = fs[0], fL = fs[fs.length - 1], sheetEl = $app.querySelector('.filter-sheet');
+        if (e.shiftKey && (fa === fF || !sheetEl.contains(fa))) { e.preventDefault(); fL.focus(); }
+        else if (!e.shiftKey && (fa === fL || !sheetEl.contains(fa))) { e.preventDefault(); fF.focus(); }
+      }
+    }
     if (e.key === 'Tab') {   // keep Tab inside the match dialog while it is open
       var card = $app.querySelector('.match-card');
       if (card) {
@@ -2759,7 +2828,7 @@
     if ((e.key === 'Backspace' || e.key === 'u' || e.key === 'U') && !e.altKey && !e.ctrlKey && !e.metaKey && S.route === 'food' && S.me) {
       var tg = e.target;
       if (tg && (/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName) || tg.isContentEditable)) return;
-      if (document.querySelector('dialog[open]') || $app.querySelector('.match-overlay')) return;
+      if (document.querySelector('dialog[open]') || $app.querySelector('.match-overlay') || $app.querySelector('.filter-sheet')) return;
       e.preventDefault();
       undoVote();
     }
