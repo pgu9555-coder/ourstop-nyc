@@ -42,12 +42,14 @@ async function main() {
     step = 'home';
     const p = await page(false);
     await p.goto(base + '/', { waitUntil: 'load' });
-    await p.getByRole('link', { name: /Try a demo/ }).waitFor();
+    // Both demo links (hero + "How it works" card) point at #/demo; only one is visible per viewport.
+    const demoLink = p.locator('a[href="#/demo"]:visible').first();
+    await demoLink.waitFor();
     console.log('ok   home loads');
 
     // --- demo: spots -> meet -> pick a spot -> match -> plan -> ledger ---------------
     step = 'demo';
-    await p.getByRole('link', { name: /Try a demo/ }).click();
+    await demoLink.click();
     await p.locator('button, a').filter({ hasText: /Meet here/ }).first().waitFor({ timeout: 15000 });
     const spots = await text(p);
     for (const who of ['Maya', 'Jun', 'Leo']) assert(spots.includes(who), 'demo spots should list ' + who);
