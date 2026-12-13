@@ -1514,7 +1514,7 @@
   // route, quick actions, and a sticky footer. "See other places" (S.planPeek) shows the deck instead.
   function renderTicket(meet) {
     var plan = currentPlan(), w = planWhen();
-    var head = topbar('Pick a spot', roomHeaderBack('/spots'), '<span class="slot"></span>');
+    var head = topbar('Your plan', roomHeaderBack('/spots'), '<span class="slot"></span>');
     var v = findVenue(plan.venueId) || { id: plan.venueId, name: plan.name, cuisine: plan.cuisine, address: plan.address, lat: plan.lat, lon: plan.lon };
     var tally = voteTally(), voters = roomVoters().length, liked = tally[plan.venueId];
     var pill = liked && liked.yes.length && voters ? 'It\'s a match · ' + liked.yes.length + ' of ' + voters : 'Locked in';
