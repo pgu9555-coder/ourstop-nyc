@@ -953,3 +953,28 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
   .video-modal video { width: 100vw; height: 100vh; height: 100dvh; max-width: none; aspect-ratio: auto; border-radius: 0; object-fit: contain; background: #F6F3EA; }
   .video-modal-x { top: calc(12px + env(safe-area-inset-top)); }
 }
+
+/* ---- Invitee first screen (room link, not joined yet): who's in, what OurStop is, name form, 30-second tour ---- */
+.inv-card { display: flex; flex-direction: column; gap: 14px; padding: 18px 16px; border-color: var(--green-mid); }
+.inv-who { display: flex; align-items: center; gap: 10px; }
+.inv-faces { display: flex; align-items: center; }
+.inv-faces .avatar { width: 32px; height: 32px; font-size: 13px; border: 2px solid var(--card); box-sizing: border-box; margin-left: -8px; }
+.inv-faces .avatar:first-child { margin-left: 0; }
+.inv-count { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.inv-title { margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700; color: #0F3D36; letter-spacing: -0.01em; }
+.inv-lead { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--ink-soft); }
+.inv-join { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.inv-join .input { min-height: 44px; }
+.inv-join .btn { min-height: 44px; }
+.inv-claim { display: flex; flex-direction: column; gap: 8px; }
+.inv-claim .caption { font-size: 12px; }
+.inv-claim .chip { min-height: 44px; }
+.inv-tour { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 12px; box-sizing: border-box;
+  border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--paper); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.inv-tour:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.inv-play { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #C2603E; color: #FFFDF6; }
+.inv-play svg { width: 18px; height: 18px; }
+.inv-tour-txt { display: flex; flex-direction: column; gap: 2px; font-size: 14px; line-height: 1.3; }
+.inv-tour-txt b { font-weight: 700; }
+.inv-tour-txt span { font-size: 13px; color: var(--ink-soft); }
+.inv-foot { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ink-soft); text-align: center; }

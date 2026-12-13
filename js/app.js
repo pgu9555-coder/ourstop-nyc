@@ -884,15 +884,23 @@
     }
   }
 
-  // First thing a friend sees on the invite link: who invited them, where, and who they are.
+  // First thing a friend sees on the invite link: who is already in, what OurStop does,
+  // the name form, a 30-second tour, and the privacy line.
   function inviteeHeaderHTML() {
-    var people = peopleList(), host = people[personIndex(roomHostId(S.data.room))] || people[0];
-    var meet = S.data.room.meet;
-    return '<section class="panel invitee" aria-labelledby="inviteeTitle">' +
-      '<div class="invitee-k">' + icon('people', 'sm') + 'You\'re invited</div>' +
-      '<h2 class="screen-title" id="inviteeTitle">' + esc(host ? host.name : 'A friend') + ' invited you to ' + esc(S.data.room.name) + '</h2>' +
-      (meet ? '<p class="invitee-meet">' + icon('pin', 'sm') + 'Meeting at <b>' + esc(meet.name) + '</b></p>' : '') +
-      joinAsHTML() + '</section>';
+    var people = peopleList(), host = people[0];
+    var hostName = host ? host.name : S.data.room.name;
+    var n = people.length;
+    return '<section class="panel invitee inv-card" aria-labelledby="inviteeTitle">' +
+      '<div class="inv-who"><div class="inv-faces">' + people.map(function (p, i) { return avatar(p, i, 'lg'); }).join('') + '</div>' +
+        '<span class="inv-count">' + n + (n === 1 ? ' friend is in' : ' friends are in') + '</span></div>' +
+      '<h2 class="inv-title" id="inviteeTitle">' + esc(hostName) + ' wants to find a fair place for everyone to meet.</h2>' +
+      '<p class="inv-lead">Add where you\'re coming from. OurStop picks the subway stop where nobody\'s trip is long. No sign-up, takes 20 seconds.</p>' +
+      joinAsHTML() +
+      '<button type="button" class="inv-tour" data-act="invitee-tour">' +
+        '<span class="inv-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></span>' +
+        '<span class="inv-tour-txt"><b>New to OurStop?</b><span>Watch the 30-second tour</span></span></button>' +
+      '<p class="inv-foot">Only this room can see your starting point. Nothing is sold.</p>' +
+      '</section>';
   }
   // Once they have identified: "Meeting at <stop>" with a shortcut straight to swiping.
   function inviteeNextHTML() {
@@ -949,17 +957,17 @@
   // added them), so they can claim that name instead of adding a duplicate.
   function joinAsHTML() {
     var people = peopleList();
-    return '<form class="panel tight" id="joinAsForm" style="gap:10px">' +
-      '<div class="heading-sm">Who are you? Tap your name</div>' +
-      (people.length
-        ? '<div class="chip-row" role="group" aria-label="Pick your name">' + people.map(function (p) {
-            return '<button type="button" class="chip" data-act="claim-me" data-id="' + esc(p.id) + '">I\'m ' + esc(p.name) + '</button>';
-          }).join('') + '</div>' +
-          '<div class="caption">Someone else?</div>'
-        : '') +
+    return '<form class="inv-join" id="joinAsForm">' +
       '<div class="input-row"><label class="grow" style="display:block"><span class="sr">Your name</span>' +
       '<input class="input" name="name" maxlength="40" placeholder="Your name" autocomplete="given-name" required value="' + (people.length ? '' : esc(savedName())) + '"></label>' +
-      '<button class="btn btn-primary" type="submit">Join</button></div></form>';
+      '<button class="btn btn-primary" type="submit">Join</button></div>' +
+      (people.length
+        ? '<div class="inv-claim"><div class="caption">Already in the list? Tap your name</div>' +
+          '<div class="chip-row" role="group" aria-label="Pick your name">' + people.map(function (p) {
+            return '<button type="button" class="chip" data-act="claim-me" data-id="' + esc(p.id) + '">I\'m ' + esc(p.name) + '</button>';
+          }).join('') + '</div></div>'
+        : '') +
+      '</form>';
   }
 
   // Both are New York wall-clock {date, time}; compared as if UTC, so the zone cancels out.
@@ -2600,6 +2608,7 @@
       setMe(S.code, p.id); render(); refresh();
       afterClaim(p);
     },
+    'invitee-tour': function () { openVideoModal(); },
     'remove-person': async function (t) {
       var p = peopleList()[personIndex(t.dataset.id)];
       if (!p || !canRemove(p.id) || !confirm('Remove ' + p.name + ' from this meetup?')) return;
