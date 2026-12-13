@@ -1176,3 +1176,52 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
 @media (min-width: 1024px) {
   .plan-ticket, .plan-foot-in { max-width: 480px; width: 100%; margin-left: auto; margin-right: auto; }
 }
+
+/* ==========================================================================
+   Ledger v2: total and your balance first, balances row, sticky Add / Settle up
+   Splitwise / Venmo order: summary, who owes what, expenses, then the two actions.
+   ========================================================================== */
+.ledger-v2 .content { padding-bottom: 12px; }
+.ledger-sum { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 8px 4px 0; }
+.ls-kicker { font-size: 13px; color: var(--ink-soft); font-weight: 600; overflow-wrap: anywhere; }
+.ls-total { font-size: 40px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; color: #0F3D36; font-variant-numeric: tabular-nums; }
+.ls-pill { margin-top: 8px; padding: 7px 14px; border-radius: 999px; font-size: 14px; font-weight: 700; }
+.ls-pill.in { background: #E3F1E9; color: #1F7A55; }
+.ls-pill.out { background: #FBE6DD; color: #B2452A; }
+.ls-pill.even { background: var(--line-soft); color: var(--ink-soft); }
+.ls-hint { margin-top: 8px; font-size: 13px; color: var(--ink-soft); }
+
+.bal-strip {
+  display: flex; gap: 10px; overflow-x: auto; scroll-padding: 0 16px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
+  margin: 0 -16px; padding: 4px 16px 6px; scrollbar-width: none;
+}
+.bal-strip::-webkit-scrollbar { display: none; }
+.bal-chip {
+  flex: none; width: 88px; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 10px 6px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--ink);
+  font: inherit; cursor: pointer;
+}
+.avatar.xl { width: 44px; height: 44px; font-size: 17px; }
+.bc-name { max-width: 100%; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bc-net { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bc-net.in { color: #1F7A55; }
+.bc-net.out { color: #B2452A; }
+.bc-net.even { color: var(--ink-soft); font-weight: 600; }
+
+.sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 4px; }
+.sec-head > span:first-child { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft); }
+.sec-note { font-size: 12px; color: var(--ink-soft); text-align: right; }
+
+.ledger-bar {
+  position: sticky; bottom: 0; z-index: 5; background: var(--paper);
+  box-shadow: 0 -1px 0 var(--line-soft);
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+}
+.lb-in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; max-width: 480px; margin: 0 auto; }
+.lb-btn {
+  min-height: 52px; padding: 0 12px; border-radius: 16px; font: inherit; font-size: 15px; font-weight: 700;
+  cursor: pointer; border: 1.5px solid var(--green);
+}
+.lb-add { background: var(--card); color: var(--green); }
+.lb-settle { background: var(--green); color: var(--card); }
+.lb-settle.is-quiet { background: var(--line-soft); border-color: var(--line); color: var(--ink-soft); }
