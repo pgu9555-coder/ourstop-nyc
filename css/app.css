@@ -722,8 +722,8 @@ dialog h3 { font-size: 18px; color: var(--green); }
 .plan-row .nostart { margin-left: auto; }
 .plan-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
 .plan-actions .btn-block { gap: 6px; }
-.plan-links { display: flex; gap: 8px; }
-.plan-links .btn { flex: 1 1 0; min-width: 0; padding: 0 8px; }
+.plan-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.plan-links .btn { flex: 1 1 auto; min-width: 0; padding: 0 8px; }
 .plan-change { align-self: center; background: none; border: 0; padding: 6px 8px; min-height: 32px; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); text-decoration: underline; cursor: pointer; }
 .plan-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--green-mid); background: var(--green-tint); border-radius: 999px; padding: 4px 10px; flex: none; }
 .plan-tag .icon { width: 13px; height: 13px; }
@@ -1032,13 +1032,25 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
 
 /* Filters bottom sheet */
 .sheet-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(15, 30, 28, 0.42); animation: sheet-fade 0.18s ease-out; }
-.filter-sheet {
+.filter-sheet, .lock-sheet {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 61; max-height: 75vh; max-height: 75dvh;
   display: flex; flex-direction: column; background: var(--paper); border-radius: 24px 24px 0 0;
   box-shadow: 0 -12px 40px rgba(10, 43, 38, 0.22); padding-bottom: env(safe-area-inset-bottom);
   animation: sheet-up 0.22s ease-out;
 }
-@media (min-width: 1024px) { .filter-sheet { left: 50%; right: auto; width: min(480px, 100vw); margin-left: calc(min(480px, 100vw) / -2); } }
+@media (min-width: 1024px) { .filter-sheet, .lock-sheet { left: 50%; right: auto; width: min(480px, 100vw); margin-left: calc(min(480px, 100vw) / -2); } }
+/* Lock sheet ("Go here" asks when): taller than the filters, so it may use more of the screen. */
+.lock-sheet { max-height: 88vh; max-height: 88dvh; }
+.lock-head { min-width: 0; padding: 6px 0 2px; }
+.lock-kicker { margin: 0 0 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--coral); }
+.lock-head h2 { font-size: 19px; line-height: 1.25; }
+.lock-group { display: flex; flex-direction: column; gap: 8px; }
+.lock-label { font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+.lock-sheet .chip { height: 44px; min-height: 44px; font-size: 14px; }
+.lock-sheet .when-input { min-height: 44px; }
+.lock-sheet .chip-row { gap: 8px; }
+.lock-note { margin: 0; font-size: 13px; color: var(--ink-soft); }
+.lock-sheet .btn-lg { margin-top: 4px; }
 .sheet-grab { flex: none; width: 38px; height: 5px; border-radius: 3px; background: var(--dash); margin: 8px auto 0; }
 .sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 4px 20px; }
 .sheet-head h2 { margin: 0; font-size: 18px; font-weight: 700; color: var(--green); }

@@ -699,9 +699,57 @@ test('seedSeen: first open marks current matches + plan as seen; an existing lis
 test('planFrom keeps it small; shareText reads like a message', () => {
   const p = Plan.planFrom({ id: 'osm1', name: 'Seahorse', address: '201 Park Ave S', lat: 40.7, lon: -73.9,
     website: 'https://x.example', hours: 'Mo-Su 11:00-22:00', image: 'https://x/a.jpg' }, 'me', '2026-01-01T00:00:00Z');
-  assert.deepStrictEqual(Object.keys(p).sort(), ['address', 'at', 'lat', 'lockedBy', 'lon', 'name', 'venueId', 'website']);
+  assert.deepStrictEqual(Object.keys(p).sort(), ['address', 'at', 'lat', 'lockedAt', 'lockedBy', 'lon', 'name', 'venueId', 'website']);
   assert.strictEqual(Plan.shareText(p, { lead: 'Tonight', time: '8 PM' }, '14 St-Union Sq', 'https://p/#/r/ABC'),
     'Tonight: Seahorse, 201 Park Ave S, 8 PM. Closest stop 14 St-Union Sq. Plan: https://p/#/r/ABC');
+  assert.strictEqual(Plan.shareText(p, { lead: 'Tonight', time: '7:30 PM', timed: true }, '14 St-Union Sq', 'https://p/#/r/ABC'),
+    'Tonight 7:30 PM: Seahorse, 201 Park Ave S. Closest stop 14 St-Union Sq. Plan: https://p/#/r/ABC');
+  assert.strictEqual(Plan.planFrom({ id: 'x', name: 'Y' }, 'me').at, undefined, 'no meeting time when none chosen');
+});
+test('meeting time: old plans (lock time in at, no lockedAt) have none', () => {
+  assert.strictEqual(Plan.meetingAt({ venueId: 'x', at: '2026-01-01T00:00:00Z' }), null);
+  assert.strictEqual(Plan.meetingAt(Plan.planFrom({ id: 'x', name: 'Y' }, 'me', '2026-12-14T19:00:00-05:00')), '2026-12-14T19:00:00-05:00');
+  assert.strictEqual(Plan.meetWhen({ venueId: 'x', at: '2026-01-01T00:00:00Z' }), null);
+});
+test('meetingIso: New York wall-clock with the offset in force then', () => {
+  assert.strictEqual(Plan.meetingIso('2026-12-14', '19:00'), '2026-12-14T19:00:00-05:00');
+  assert.strictEqual(Plan.meetingIso('2026-07-01', '19:00'), '2026-07-01T19:00:00-04:00');
+});
+test('timeChips: next half hour at least 30 minutes away; other days 6 to 7:30 PM', () => {
+  assert.deepStrictEqual(Plan.timeChips(true, 18 * 60 + 10), ['19:00', '19:30', '20:00', '20:30']);
+  assert.deepStrictEqual(Plan.timeChips(true, 18 * 60 + 40), ['19:30', '20:00', '20:30', '21:00']);
+  assert.deepStrictEqual(Plan.timeChips(false, 0), ['18:00', '18:30', '19:00', '19:30']);
+});
+test('meetWhen and dayLabel read the New York day', () => {
+  const plan = { name: 'K', at: '2026-12-14T19:00:00-05:00', lockedAt: '2026-12-13T10:00:00Z' };
+  const now = Date.UTC(2026, 11, 13, 12);   // Sun 7 AM in New York
+  assert.deepStrictEqual(Plan.meetWhen(plan, now), { lead: 'Tomorrow', time: '7:00 PM', head: 'Tomorrow · 7:00 PM', eyebrow: 'Plan for Mon' });
+  // Same New York day, before 5 PM: "Today"
+  const afternoon = { name: 'K', at: '2026-12-13T14:00:00-05:00', lockedAt: 'x' };
+  assert.strictEqual(Plan.meetWhen(afternoon, now).head, 'Today · 2:00 PM');
+  assert.strictEqual(Plan.meetWhen({ name: 'K', at: '2026-12-13T23:30:00-05:00', lockedAt: 'x' }, now).head, 'Tonight · 11:30 PM');
+  assert.strictEqual(Plan.dayLabel('2026-12-15', '2026-12-13'), 'Tue, Dec 15');
+  assert.strictEqual(Plan.meetWhen({ name: 'K', at: '2026-12-19T19:00:00-05:00', lockedAt: 'x' }, now).lead, 'Sat, Dec 19');
+});
+test('icsFor: one event with a known start, escaping, folding and an alarm', () => {
+  const plan = { name: 'Kazunori', address: '15 West 28 Street', at: '2026-12-14T19:00:00-05:00' };
+  const now = Date.UTC(2026, 11, 13, 12);
+  const ics = Plan.icsFor(plan, { code: 'ABC234', stop: 'a,b;c', link: 'https://x.example/r/ABC234', now });
+  assert(ics.includes('BEGIN:VEVENT') && ics.includes('BEGIN:VALARM') && ics.includes('TRIGGER:-PT1H'));
+  assert(ics.includes('DTSTART:20261215T000000Z'), 'DTSTART is 7 PM New York as UTC');
+  assert(ics.includes('DTEND:20261215T020000Z'), 'two hours later');
+  assert(ics.includes('UID:ABC234-20261215T000000Z@ourstop'));
+  assert(ics.includes('DESCRIPTION:Meet near a\\,b\\;c. Plan: https://x.example/r/ABC234'), 'commas and semicolons escaped');
+  assert(ics.includes('LOCATION:15 West 28 Street\\, New York\\, NY'));
+  assert(ics.endsWith('END:VCALENDAR\r\n'));
+  // A long description folds: every physical line is at most 75 octets, and unfolding restores it.
+  const long = Plan.icsFor(plan, { code: 'ABC234', stop: 'Ünïcödé stop name '.repeat(8), link: 'https://x.example/r/ABC234', now });
+  const lines = long.split('\r\n').filter(Boolean);
+  for (const l of lines) assert(Buffer.byteLength(l, 'utf8') <= 75, 'line too long: ' + l);
+  const unfolded = long.replace(/\r\n /g, '');
+  assert(unfolded.includes('DESCRIPTION:Meet near Ünïcödé stop name'), 'unfolding restores the text');
+  assert.strictEqual(Plan.icsFor({ name: 'No time' }, {}), null, 'no meeting time, no file');
+  assert.strictEqual(Plan.icsFor({ name: 'Old', at: 'not a date' }, {}), null);
 });
 // --- trips status ---------------------------------------------------------------
 const tripRoom = (over) => Object.assign({ room: { code: 'ABC234', name: 'x', meet: null, bill: null }, people: [{ id: 'a' }, { id: 'b' }], votes: [] }, over);

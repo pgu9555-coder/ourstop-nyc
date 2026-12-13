@@ -816,6 +816,16 @@
       where: renderWhere, spots: renderSpots, food: renderFood, share: renderShare, ledger: renderLedger,
     }[S.route];
     if (R) R();
+    // The lock sheet sits over whichever screen opened it.
+    if (S.lock) {
+      if (S.lock.code !== S.code) S.lock = null;
+      else $app.insertAdjacentHTML('beforeend', lockSheetHTML());
+    }
+    if (S.lockFocus) {
+      var lf = $app.querySelector(S.lockFocus) || $app.querySelector('.plan-card h2, main h1, .venue-card');
+      S.lockFocus = null;
+      if (lf) { if (/^H[12]$/.test(lf.tagName)) lf.tabIndex = -1; lf.focus({ preventScroll: true }); }
+    }
   }
   function flush() { if (S.dirty && !isBusy()) render(); }
   $app.addEventListener('focusout', function () { setTimeout(flush, 0); });
@@ -1424,7 +1434,7 @@
   function currentPlan() { return planOf(S.data && S.data.room.meet); }
   function planOf(meet) { return meet && meet.plan && meet.plan.name ? meet.plan : null; }
   // Identifies one lock: the same place locked again later is a new lock.
-  function planStamp(p) { return p ? (p.at || '') + '|' + p.venueId : ''; }
+  function planStamp(p) { return p ? (p.lockedAt || p.at || '') + '|' + p.venueId : ''; }
   function nameOf(pid) {
     if (pid && pid === S.me) return 'You';
     var p = peopleList()[personIndex(pid)];
@@ -1447,6 +1457,9 @@
   }
   // {head: 'Fri 8:00 PM' | 'Leaving now', lead: 'Tonight', time: '8 PM', eyebrow: "Tonight's plan"}
   function planWhen() {
+    // A plan with a chosen day and time says so: "Tonight · 7:30 PM", "Sat, Dec 13 · 7:00 PM".
+    var mw = Plan.meetWhen(currentPlan());
+    if (mw) return { head: mw.head, lead: mw.lead, time: mw.time, eyebrow: mw.eyebrow, timed: true };
     var t = hangoutTime(), today = nyNow().date === t.date, evening = t.min >= 17 * 60;
     var eyebrow = today ? (evening ? 'Tonight\'s plan' : 'Today\'s plan') : 'Plan for ' + DAY_NAMES[t.dow];
     if (t.isNow) return { head: 'Leaving now', lead: 'Heading out now', time: '', eyebrow: eyebrow };
@@ -1482,18 +1495,129 @@
           (res ? '<a class="btn btn-sm btn-outline-quiet" href="' + esc(res.href) + '" target="_blank" rel="noopener">' + esc(res.label) + '</a>' : '') +
           '<a class="btn btn-sm btn-outline-quiet" href="' + esc(directionsLink(plan)) + '" target="_blank" rel="noopener">Directions</a>' +
           '<a class="btn btn-sm btn-outline-quiet" data-act="match-split" href="' + ledgerHref() + '">Split the bill</a>' +
+          (Plan.meetingAt(plan) ? '<button class="btn btn-sm btn-outline-quiet" type="button" data-act="add-calendar">Add to calendar</button>' : '') +
         '</div>' +
         '<button class="plan-change" type="button" data-act="unlock-plan">Change plan</button>' +
       '</div></section>';
   }
-  async function lockPlan(id) {
+  // ------------------------------------------------------------ lock sheet ("Go here" asks when)
+  // S.lock = {code, id, day: 0 Tonight | 1 Tomorrow | 2-4 next weekdays | 'date', date, time: 'HH:MM',
+  // timeMode: 'chip' | 'other'}. Days and times are New York wall-clock (see plan.js).
+  function lockToday() { return Plan.nyParts(Date.now()); }
+  function lockDate(L, now) { return L.day === 'date' ? L.date : Plan.addDays(now.date, L.day); }
+  function lockChips(L, now) { var d = lockDate(L, now); return Plan.timeChips(d === now.date, now.min); }
+  // Moving to another day keeps the chosen time when that day offers it, else the first chip.
+  function setLockDay(L, day) {
+    L.day = day;
+    var now = lockToday(), chips = lockChips(L, now);
+    if (L.timeMode === 'chip' && chips.indexOf(L.time) < 0) {
+      if (chips.length) L.time = chips[0]; else L.timeMode = 'other';
+    }
+  }
+  function openLock(id) {
+    var v = findVenue(id);
+    if (!v) return toast('That place isn\'t loaded yet — try again.');
+    var cur = currentPlan();
+    if (cur && cur.venueId === String(v.id)) return toast(v.name + ' is already the plan');
+    var now = lockToday(), mt = S.data.room.meet_time;
+    var L = { code: S.code, id: String(v.id), day: 0, date: now.date, time: '', timeMode: 'chip' };
+    if (mt && mt.date && mt.time) {
+      // The room already chose a leaving time: preselect it.
+      var off = Plan.dayDiff(now.date, mt.date);
+      L.date = mt.date;
+      L.day = off >= 0 && off <= 4 ? off : 'date';
+      L.time = mt.time;
+      if (lockChips(L, now).indexOf(mt.time) < 0) L.timeMode = 'other';
+    } else {
+      L.day = lockChips(L, now).length ? 0 : 1;
+      L.time = lockChips(L, now)[0] || '19:00';
+    }
+    S.lock = L;
+    S.celebrate = null;   // the match overlay gives way to the sheet
+    S.lockFocus = '.lock-sheet .sheet-x';
+    render();
+  }
+  // Closes the sheet without locking ("Keep swiping", ×, backdrop, Escape).
+  function closeLock() {
+    var L = S.lock;
+    S.lock = null;
+    S.lockFocus = L ? '[data-act="lock-plan"][data-v="' + L.id + '"]' : null;
+    render();
+  }
+  function lockSheetHTML() {
+    var L = S.lock, now = lockToday(), v = findVenue(L.id) || {}, cur = currentPlan();
+    var date = lockDate(L, now), chips = lockChips(L, now);
+    var dayChip = function (k, label) {
+      return '<button class="chip" type="button" data-act="lock-day" data-day="' + k + '" aria-pressed="' + (L.day === k) + '">' + esc(label) + '</button>';
+    };
+    var days = [dayChip(0, 'Tonight'), dayChip(1, 'Tomorrow')];
+    for (var k = 2; k <= 4; k++) days.push(dayChip(k, Plan.weekday(Plan.addDays(now.date, k))));
+    days.push('<button class="chip" type="button" data-act="lock-pick-date" aria-pressed="' + (L.day === 'date') + '">Pick a date</button>');
+    var times = chips.map(function (t) {
+      return '<button class="chip" type="button" data-act="lock-time" data-time="' + t + '" aria-pressed="' +
+        (L.timeMode === 'chip' && L.time === t) + '">' + esc(Plan.clockText(t)) + '</button>';
+    });
+    times.push('<button class="chip" type="button" data-act="lock-time-other" aria-pressed="' + (L.timeMode === 'other') + '">Other</button>');
+    var label = 'Lock in' + (L.time ? ' · ' + Plan.dayLabel(date, now.date) + ' ' + Plan.clockText(L.time) : '');
+    return '<div class="sheet-backdrop" data-act="lock-close" aria-hidden="true"></div>' +
+      '<div class="lock-sheet" role="dialog" aria-modal="true" aria-labelledby="lockTitle">' +
+        '<div class="sheet-grab" aria-hidden="true"></div>' +
+        '<div class="sheet-head"><div class="lock-head">' +
+          '<p class="lock-kicker">Lock it in</p>' +
+          '<h2 id="lockTitle">When are you meeting at ' + esc(v.name || 'this place') + '?</h2></div>' +
+          '<button class="sheet-x" type="button" data-act="lock-close" aria-label="Close without locking">' + icon('x') + '</button></div>' +
+        '<div class="sheet-body">' +
+          '<div class="lock-group"><div class="lock-label" id="lockDayLabel">Day</div>' +
+            '<div class="chip-row" role="group" aria-labelledby="lockDayLabel">' + days.join('') + '</div>' +
+            (L.day === 'date' ? '<input type="date" class="input when-input num" data-lock-date value="' + esc(L.date) +
+              '" min="' + esc(now.date) + '" aria-label="Meeting date">' : '') +
+          '</div>' +
+          '<div class="lock-group"><div class="lock-label" id="lockTimeLabel">Start time</div>' +
+            '<div class="chip-row" role="group" aria-labelledby="lockTimeLabel">' + times.join('') + '</div>' +
+            (L.timeMode === 'other' ? '<input type="time" class="input when-input num" data-lock-time value="' + esc(L.time) +
+              '" step="1800" aria-label="Meeting time">' : '') +
+          '</div>' +
+          (cur && cur.venueId !== L.id ? '<p class="lock-note">Locking this replaces ' + esc(cur.name) + '.</p>' : '') +
+          '<p class="lock-note">Everyone in the room sees the plan and their own route.</p>' +
+          '<button class="btn btn-primary btn-lg btn-block" type="button" data-act="lock-confirm">' + esc(label) + '</button>' +
+          '<button class="btn btn-ghost btn-block" type="button" data-act="lock-close">Keep swiping</button>' +
+        '</div>' +
+      '</div>';
+  }
+  function lockConfirm() {
+    var L = S.lock;
+    if (!L) return;
+    var now = lockToday();
+    if (!L.time) return toast('Pick a time first.');
+    if (L.day === 'date' && !L.date) return toast('Pick a date first.');
+    var at = Plan.meetingIso(lockDate(L, now), L.time);
+    if (!at || Date.parse(at) < Date.now() - 15 * 60000) return toast('That time has passed — pick a later time.');
+    S.lock = null;
+    lockPlan(L.id, at);
+  }
+  // "Add to calendar": a .ics file made in the browser; the phone's calendar opens it.
+  function downloadIcs() {
+    var plan = currentPlan(), meet = S.data && S.data.room.meet;
+    var ics = Plan.icsFor(plan, { code: S.code, stop: meet && meet.name, link: location.origin + '/r/' + S.code, now: Date.now() });
+    if (!ics) return toast('Pick a day and time for the plan first.');
+    var blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    var url = URL.createObjectURL(blob), a = document.createElement('a');
+    var slug = plan.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'plan';
+    a.href = url;
+    a.download = 'ourstop-' + slug + '.ics';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    toast('Calendar file ready — open it to add the plan.');
+  }
+  async function lockPlan(id, at) {
     var meet = S.data && S.data.room.meet;
     if (!meet) return;
     var v = findVenue(id);
     if (!v) return toast('That place isn\'t loaded yet — try again.');
     var cur = currentPlan();
     if (cur && cur.venueId === String(v.id)) return toast(v.name + ' is already the plan');
-    if (!confirm('Lock in ' + v.name + ' for everyone?' + (cur ? ' This replaces ' + cur.name + '.' : ''))) return;
     // Two people can tap "Go here" at the same moment. Re-read the room first:
     // if someone else locked a plan since we loaded it, keep theirs (no silent
     // last-writer-wins) and show it. Still read-then-write, so a lock landing in
@@ -1509,7 +1633,7 @@
       return toast(fp.venueId === String(v.id) ? fp.name + ' is already the plan' : nameOf(fp.lockedBy) + ' already locked in ' + fp.name);
     }
     var base = fm && fm.station === meet.station ? fm : meet;
-    var next = Object.assign({}, base, { plan: Plan.planFrom(v, S.me, new Date().toISOString()) });
+    var next = Object.assign({}, base, { plan: Plan.planFrom(v, S.me, at) });
     S.planSeen[code] = planStamp(next.plan);
     S.data.room.meet = next;   // optimistic
     S.celebrate = null;
@@ -1538,7 +1662,7 @@
     if (!plan) return;
     var w = planWhen();
     var demo = isDemo(S.code);   // a demo room lives only in this browser: a link would open nothing elsewhere
-    var text = Plan.shareText(plan, { lead: w.lead, time: w.time }, S.data.room.meet.name, demo ? null : roomUrl(S.code) + '/room');
+    var text = Plan.shareText(plan, { lead: w.lead, time: w.time, timed: w.timed }, S.data.room.meet.name, demo ? null : roomUrl(S.code) + '/room');
     if (demo) text += ' (demo room — start a real meetup to share a link)';
     if (navigator.share) {
       try { await navigator.share({ title: plan.name + ' · OurStop', text: text }); return; }
@@ -2749,7 +2873,20 @@
     'match-dismiss': function () { dismissMatch(); },
     'match-dismiss-bg': function (t, e) { if (e.target === t) dismissMatch(); },
     'match-split': function () { S.celebrate = null; S.handoff = S.code; },   // the ledger picks this up (matchHandoff)
-    'lock-plan': function (t) { lockPlan(t.dataset.v); },
+    'lock-plan': function (t) { openLock(t.dataset.v); },
+    'lock-close': function () { closeLock(); },
+    'lock-day': function (t) { setLockDay(S.lock, +t.dataset.day); S.lockFocus = '.lock-sheet [data-act="lock-day"][data-day="' + t.dataset.day + '"]'; render(); },
+    'lock-pick-date': function () {
+      var L = S.lock;
+      L.date = L.date || Plan.addDays(lockToday().date, 7);
+      setLockDay(L, 'date');
+      S.lockFocus = '.lock-sheet [data-lock-date]';
+      render();
+    },
+    'lock-time': function (t) { S.lock.time = t.dataset.time; S.lock.timeMode = 'chip'; S.lockFocus = '.lock-sheet [data-act="lock-time"][data-time="' + t.dataset.time + '"]'; render(); },
+    'lock-time-other': function () { S.lock.timeMode = 'other'; S.lockFocus = '.lock-sheet [data-lock-time]'; render(); },
+    'lock-confirm': function () { lockConfirm(); },
+    'add-calendar': function () { downloadIcs(); },
     'unlock-plan': function () { unlockPlan(); },
     'add-origin': function () { S.focusOrigin = S.me; },   // the link opens the room screen; renderWhere scrolls to my card
     'share-plan': function () { sharePlan(); },
@@ -2803,12 +2940,14 @@
     },
   };
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && $app.querySelector('.match-overlay')) dismissMatch();
+    var SHEET = '.filter-sheet, .lock-sheet';   // the bottom sheets that trap focus
+    if (e.key === 'Escape' && S.lock && $app.querySelector('.lock-sheet')) { e.preventDefault(); closeLock(); }
+    else if (e.key === 'Escape' && $app.querySelector('.match-overlay')) dismissMatch();
     else if (e.key === 'Escape' && S.filtersOpen && $app.querySelector('.filter-sheet')) { e.preventDefault(); closeFilters(); }
-    if (e.key === 'Tab' && $app.querySelector('.filter-sheet')) {   // keep Tab inside the Filters sheet
-      var fs = Array.prototype.slice.call($app.querySelectorAll('.filter-sheet button:not([disabled])'));
+    if (e.key === 'Tab' && $app.querySelector(SHEET)) {   // keep Tab inside the open sheet
+      var fs = Array.prototype.slice.call($app.querySelectorAll(SHEET.split(', ').map(function (s) { return s + ' button:not([disabled])'; }).join(', ')));
       if (fs.length) {
-        var fa = document.activeElement, fF = fs[0], fL = fs[fs.length - 1], sheetEl = $app.querySelector('.filter-sheet');
+        var fa = document.activeElement, fF = fs[0], fL = fs[fs.length - 1], sheetEl = $app.querySelector(SHEET);
         if (e.shiftKey && (fa === fF || !sheetEl.contains(fa))) { e.preventDefault(); fL.focus(); }
         else if (!e.shiftKey && (fa === fL || !sheetEl.contains(fa))) { e.preventDefault(); fF.focus(); }
       }
@@ -2828,7 +2967,7 @@
     if ((e.key === 'Backspace' || e.key === 'u' || e.key === 'U') && !e.altKey && !e.ctrlKey && !e.metaKey && S.route === 'food' && S.me) {
       var tg = e.target;
       if (tg && (/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName) || tg.isContentEditable)) return;
-      if (document.querySelector('dialog[open]') || $app.querySelector('.match-overlay') || $app.querySelector('.filter-sheet')) return;
+      if (document.querySelector('dialog[open]') || $app.querySelector('.match-overlay') || $app.querySelector('.filter-sheet, .lock-sheet')) return;
       e.preventDefault();
       undoVote();
     }
@@ -2850,6 +2989,14 @@
       if (pp) pp.venmo = handle;
       storeFor(S.code).updatePerson(pid, { venmo: handle }).catch(fail);
       if (e.target.closest('#venmoAskForm') && handle) { toast('Venmo saved — friends can pay you in one tap'); setTimeout(render, 0); }
+      return;
+    }
+    if (e.target.hasAttribute('data-lock-date') || e.target.hasAttribute('data-lock-time')) {
+      var L = S.lock, val = e.target.value;
+      if (!L || !val) return;
+      if (e.target.hasAttribute('data-lock-date')) { L.date = val; setLockDay(L, 'date'); S.lockFocus = '.lock-sheet [data-lock-date]'; }
+      else { L.time = val; L.timeMode = 'other'; S.lockFocus = '.lock-sheet [data-lock-time]'; }
+      render();
       return;
     }
     if (e.target.id !== 'whenDate' && e.target.id !== 'whenTime') return;

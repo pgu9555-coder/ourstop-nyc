@@ -65,8 +65,11 @@ async function main() {
     console.log('ok   YES -> celebration');
     p.once('dialog', (d) => d.accept());
     await click(p, '.match-overlay button', /Go here/);
+    await p.locator('.lock-sheet').waitFor({ timeout: 5000 });
+    console.log('ok   Go here -> when sheet');
+    await click(p, '.lock-sheet button', /Lock in/);
     await p.locator('a, button').filter({ hasText: /Share plan/ }).first().waitFor({ timeout: 5000 });
-    console.log('ok   Go here -> plan card');
+    console.log('ok   Lock in -> plan card');
     await click(p, 'a, button', /Split the bill/);
     await p.locator('.exp-row').first().waitFor({ timeout: 5000 });
     await sleep(500);
