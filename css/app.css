@@ -1292,3 +1292,73 @@ button.vp-item:hover { border-color: var(--green); color: var(--green); }
 .lb-add { background: var(--card); color: var(--green); }
 .lb-settle { background: var(--green); color: var(--card); }
 .lb-settle.is-quiet { background: var(--line-soft); border-color: var(--line); color: var(--ink-soft); }
+
+/* ==========================================================================
+ * Start v2: the room's "Find the middle" screen. Map first, people as a bottom
+ * sheet, sticky "Find fair stops". Colours: paper #F6F3EA, card #FFFDF6,
+ * green #0F3D36, coral #C2603E (text uses --coral-ink for contrast).
+ * ========================================================================== */
+.where-v2 { gap: 0; }
+.where-v2 > .panel { margin-bottom: 14px; }
+.where-v2 .where-map {
+  position: relative; margin: 0 -16px; height: 260px; border-radius: 0 0 20px 20px; overflow: hidden;
+  background: var(--field);
+}
+.where-v2 > .where-map:first-child { margin-top: -16px; }   /* bleeds to the top bar when nothing sits above it */
+.where-v2 .where-map #map { height: 260px; width: 100%; }
+.where-invite {
+  position: absolute; top: 12px; right: 12px; z-index: 1000; min-height: 44px; padding: 0 14px;
+  display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px;
+  background: #0F3D36; color: #FFFDF6; font: 700 14px/1 var(--font); cursor: pointer;
+  box-shadow: 0 2px 8px rgba(27, 42, 46, 0.25);
+}
+.where-invite .icon { width: 18px; height: 18px; }
+.where-invite:hover { background: var(--green-deep); }
+
+.where-sheet {
+  position: relative; z-index: 2; margin: -20px -16px 0; padding: 8px 16px 18px;
+  display: flex; flex-direction: column; gap: 14px; min-width: 0;
+  background: #FFFDF6; border-radius: 24px 24px 0 0; box-shadow: 0 -8px 24px rgba(27, 42, 46, 0.10);
+}
+.ws-grab { width: 38px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto; }
+.ws-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.ws-title { margin: 0; font-size: 22px; font-weight: 700; color: var(--green); letter-spacing: -0.01em; line-height: 1.2; }
+.ws-count { color: var(--ink-soft); font-weight: 600; }
+.ws-leave {
+  min-height: 44px; padding: 0 14px; flex: none; border-radius: 999px; border: 1px solid var(--line);
+  background: #F6F3EA; color: var(--ink); font: 600 13px/1 var(--font); cursor: pointer; white-space: nowrap;
+}
+.ws-leave[aria-expanded="true"] { border-color: var(--green); }
+.ws-sub { margin: -6px 0 0; font-size: 13px; color: var(--ink-soft); }
+.where-v2 .when-bar { margin: 0; }
+
+.wp-row { border: 1px solid var(--line-soft); border-radius: 16px; background: #FFFDF6; min-width: 0; overflow: hidden; }
+.wp-row.open { border-color: var(--line); }
+.wp-head {
+  width: 100%; min-height: 60px; padding: 10px 12px; display: flex; align-items: center; gap: 12px;
+  border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+}
+.avatar.wp-av { width: 34px; height: 34px; font-size: 14px; flex: none; }
+.wp-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wp-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.wp-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; font-size: 12.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.wp-sub.need { color: var(--coral-ink); font-weight: 600; }
+.wp-chev { color: var(--ink-soft); display: inline-flex; flex: none; transition: transform 0.2s ease; }
+.wp-chev .icon { width: 18px; height: 18px; }
+.wp-row.open .wp-chev { transform: rotate(180deg); }
+.wp-body { padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.wp-body[hidden] { display: none; }
+.wp-search { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.wp-search > .origin-box { flex: 1; min-width: 0; }
+.wp-search .remove { min-width: 44px; min-height: 44px; flex: none; border: 0; background: none; color: var(--ink-soft); font-size: 20px; cursor: pointer; border-radius: 10px; }
+.wp-search .remove:hover { background: var(--line-soft); color: var(--coral-ink); }
+.wp-body .results-box { border-radius: 12px; }
+.where-v2 .add-row { min-height: 48px; border-radius: 16px; }
+.where-v2 .add-friend-form { margin: 0; }
+
+.ws-go {
+  position: sticky; bottom: 0; z-index: 3; margin: 14px -16px -16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  background: #F6F3EA; box-shadow: 0 -1px 0 var(--line-soft);
+}
+.ws-go .ws-go-btn { min-height: 56px; border-radius: 16px; font-size: 16px; }
+.ws-go .ws-go-btn:disabled { background: var(--line-soft); color: var(--ink-soft); border-color: var(--line); opacity: 1; cursor: not-allowed; }
