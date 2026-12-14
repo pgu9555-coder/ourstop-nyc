@@ -10,7 +10,7 @@ Tested only on a local PostgreSQL 16 (`supabase/test_005_local.sh`), never on th
 
    | RPC | per IP per minute |
    |---|---|
-   | `vote`, `unvote` | 120 |
+   | `vote`, `unvote` | 300 (shared campus/dorm networks) |
    | `update_room`, `update_person` | 60 |
    | `remove_person` | 30 |
    | `ledger_add`, `ledger_update`, `ledger_remove` | 60 each |

@@ -3,7 +3,7 @@
 --
 -- What changes:
 --   1. Rate limits (meet_rate_hit, per visitor IP and minute) on the write RPCs:
---      vote 120, unvote 120, update_room 60, update_person 60, remove_person 30,
+--      vote 300, unvote 300, update_room 60, update_person 60, remove_person 30,
 --      ledger_add / ledger_update / ledger_remove 60 each.
 --      Each function body is otherwise copied exactly from its current definition.
 --      remove_person was a SQL function; it is now PL/pgSQL so it can hold the check.
@@ -124,7 +124,7 @@ security definer
 set search_path = public
 as $$
 begin
-  perform public.meet_rate_hit('vote', 120);
+  perform public.meet_rate_hit('vote', 300);
   if not exists (select 1 from public.meet_people where id = p_person_id and room_code = p_code) then
     raise exception 'Person not found in this room' using errcode = 'P0002';
   end if;
@@ -155,7 +155,7 @@ security definer
 set search_path = public
 as $$
 begin
-  perform public.meet_rate_hit('unvote', 120);
+  perform public.meet_rate_hit('unvote', 300);
   if not exists (select 1 from public.meet_people where id = p_person_id and room_code = p_code) then
     raise exception 'Person not found in this room' using errcode = 'P0002';
   end if;

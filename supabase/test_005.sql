@@ -94,10 +94,10 @@ select pgtest.expect('A10 all 8 write RPCs (and remove_person) call meet_rate_hi
 -- ================================================================== B. write RPC rate limits
 -- Each: the first N calls from one IP in one minute are accepted, call N+1 is rate_limited.
 
-select pgtest.expect('B1 vote: 120 accepted, the 121st from one IP is rate_limited',
-  pgtest.burst('203.0.113.1', 'anon', 121,
+select pgtest.expect('B1 vote: 300 accepted, the 301st from one IP is rate_limited',
+  pgtest.burst('203.0.113.1', 'anon', 301,
     $q$public.vote('RATE01', '55555555-5555-5555-5555-555555555555'::uuid, 'venue-#', '{"name":"V"}'::jsonb, 1)$q$),
-  'ok=120;last=ERR P0001 rate_limited%');
+  'ok=300;last=ERR P0001 rate_limited%');
 
 select pgtest.expect('B2 update_room: 60 accepted, the 61st is rate_limited',
   pgtest.burst('203.0.113.2', 'anon', 61,
