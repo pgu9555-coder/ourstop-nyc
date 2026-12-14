@@ -29,3 +29,18 @@ jobs:
             -H "Content-Type: application/json" -d '{"p_code":"ZZZZZZ"}')
           echo "HTTP $code"; head -c 200 /tmp/out.json; echo
           [ "$code" = "200" ]
+      - name: Purge rooms idle for 90 days
+        # purge_idle_rooms arrives with migration 005. Before it is applied the RPC is
+        # missing (404): print a note and pass. Any other error fails the job.
+        run: |
+          set -euo pipefail
+          URL=$(grep -o "https://[a-z0-9]*\.supabase\.co" js/config.js | head -1)
+          KEY=$(grep -o "eyJ[A-Za-z0-9._-]*" js/config.js | head -1)
+          code=$(curl -sS -o /tmp/purge.json -w '%{http_code}' --max-time 30 -X POST \
+            "$URL/rest/v1/rpc/purge_idle_rooms" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
+            -H "Content-Type: application/json" -d '{}')
+          case "$code" in
+            200) echo "Rooms purged (idle 90+ days): $(cat /tmp/purge.json)" ;;
+            404) echo "NOTE: purge_idle_rooms is not deployed yet (migration 005 not run); skipping." ;;
+            *)   echo "purge_idle_rooms failed: HTTP $code"; head -c 300 /tmp/purge.json; echo; exit 1 ;;
+          esac

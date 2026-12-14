@@ -1,0 +1,131 @@
+# Daily end-to-end check of production: create a room, add a person, record an expense,
+# preview it, delete it, and check the site pages. On failure, open (or comment on) the
+# issue "Live check failed". Uses the public anon key already shipped in js/config.js.
+name: Live check
+
+on:
+  schedule:
+    - cron: "17 14 * * *"   # daily, 14:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: live-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create, use and delete a test room; check the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The $vars inside jq filters are jq variables, not shell.
+          # shellcheck disable=SC2016
+          # GitHub runs run: steps with bash -e. Every check must report, so turn errexit off.
+          set +e -uo pipefail
+          URL="${LIVE_SUPABASE_URL:-$(grep -o 'https://[a-z0-9]*\.supabase\.co' js/config.js | head -1)}"
+          KEY="$(grep -o 'eyJ[A-Za-z0-9._-]*' js/config.js | head -1)"
+          SITE="${LIVE_SITE_URL:-https://pintu-nyc.vercel.app}"
+          ALPHABET='ABCDEFGHJKMNPQRSTUVWXYZ23456789'   # same as js/store.js
+          WORK="$(mktemp -d)"
+          fails=""
+          started=$(date +%s)
+
+          # A random room code from the app's alphabet (9 characters, like new rooms).
+          gen_code() {
+            local c=""
+            while [ "${#c}" -lt 9 ]; do c="$(head -c 512 /dev/urandom | tr -dc "$ALPHABET" | head -c 9)"; done
+            echo "$c"
+          }
+          # rpc NAME JSON: POST to the RPC. Sets CODE_HTTP; the response is in $WORK/resp.
+          rpc() {
+            CODE_HTTP=$(curl -sS -o "$WORK/resp" -w '%{http_code}' --max-time 15 -X POST "$URL/rest/v1/rpc/$1" \
+              -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
+              -H "Content-Type: application/json" -d "$2" 2>"$WORK/err") || CODE_HTTP=000
+          }
+          # ok JQ_ARGS...: the last RPC returned 200 and its body matches the jq filter.
+          ok() { [ "$CODE_HTTP" = 200 ] && jq -e "$@" "$WORK/resp" >/dev/null 2>&1; }
+          accepted() { [ "$CODE_HTTP" = 200 ] || [ "$CODE_HTTP" = 204 ]; }
+          # expect NAME COMMAND...: run the command; print PASS, or FAIL with a short response excerpt.
+          # Returns the command's status, so a caller can act on it.
+          expect() {
+            local name="$1"
+            shift
+            if "$@"; then
+              echo "PASS $name"
+              return 0
+            fi
+            echo "FAIL $name (HTTP ${CODE_HTTP:-none}): $(head -c 200 "$WORK/resp" 2>/dev/null)"
+            fails="${fails}${name}; "
+            return 1
+          }
+
+          CODE="$(gen_code)"
+          TOKEN="$(openssl rand -base64 18 | tr '+/' '-_' | tr -d '=\n')"   # 24 characters (18 random bytes)
+          PID="$(cat /proc/sys/kernel/random/uuid)"
+          deleted=0
+
+          rpc create_room "$(jq -nc --arg c "$CODE" --arg t "$TOKEN" '{p_code:$c, p_name:"Live check", p_admin:$t}')"
+          expect "create_room" ok --arg c "$CODE" '.code == $c'
+
+          rpc add_person "$(jq -nc --arg c "$CODE" --arg id "$PID" '{p_code:$c, p_id:$id, p_name:"Live check person"}')"
+          expect "add_person" ok --arg id "$PID" '.id == $id'
+
+          rpc get_room "$(jq -nc --arg c "$CODE" '{p_code:$c}')"
+          expect "get_room shows the person" ok --arg c "$CODE" --arg id "$PID" \
+            '.room.code == $c and (.people | any(.id == $id))'
+
+          rpc ledger_add "$(jq -nc --arg c "$CODE" --arg id "$PID" '{p_code:$c, p_expense:{id:"live-1", title:"Live check expense", cents:1200, payerId:$id, among:[$id], taxTip:false, tipPct:20}}')"
+          expect "ledger_add" accepted
+
+          rpc get_room "$(jq -nc --arg c "$CODE" '{p_code:$c}')"
+          expect "get_room shows the expense" ok '.room.bill.expenses | any(.id == "live-1" and .cents == 1200)'
+
+          rpc room_preview "$(jq -nc --arg c "$CODE" '{p_code:$c}')"
+          if [ "$CODE_HTTP" = 404 ]; then
+            echo "SKIP room_preview (migration 005 not run yet)"
+          else
+            expect "room_preview" ok '.count == 1 and .name == "Live check" and .host == "Live"'
+          fi
+
+          rpc delete_room "$(jq -nc --arg c "$CODE" --arg t "$TOKEN" '{p_code:$c, p_admin:$t}')"
+          expect "delete_room with the token" ok '. == true' && deleted=1
+
+          rpc get_room "$(jq -nc --arg c "$CODE" '{p_code:$c}')"
+          expect "get_room is gone after delete" ok '. == null'
+
+          # Cleanup if the test room is still there (a step above failed). The result is not checked.
+          if [ "$deleted" -eq 0 ]; then
+            rpc delete_room "$(jq -nc --arg c "$CODE" --arg t "$TOKEN" '{p_code:$c, p_admin:$t}')"
+          fi
+
+          : > "$WORK/resp"
+          CODE_HTTP=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$SITE/")
+          expect "GET $SITE/" [ "$CODE_HTTP" = 200 ]
+          fake="$(gen_code)"
+          CODE_HTTP=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$SITE/r/$fake")
+          expect "GET $SITE/r/<unknown code>" [ "$CODE_HTTP" = 200 ]
+
+          echo "Finished in $(( $(date +%s) - started )) seconds"
+          if [ -n "$fails" ]; then
+            body="Failed checks: ${fails}
+
+          Run: ${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-local}/actions/runs/${GITHUB_RUN_ID:-0}
+          Time (UTC): $(date -u +%FT%TZ)"
+            existing="$(gh issue list --state open --search 'in:title "Live check failed"' \
+              --json number --jq '.[0].number // empty' 2>/dev/null || true)"
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --body "$body" || echo "could not comment on issue #$existing"
+            else
+              gh issue create --title "Live check failed" --body "$body" || echo "could not open an issue"
+            fi
+            exit 1
+          fi
+          echo "All live checks passed."

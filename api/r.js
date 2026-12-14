@@ -29,17 +29,29 @@ function esc(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-// Public preview text for a room. people: the room's people in join order.
-function previewText(room, people) {
-  const roomName = String((room && room.name) || '').trim().slice(0, 80) || 'Meetup';
-  const first = people && people[0] ? String(people[0].name || '').trim().split(/\s+/)[0].slice(0, 30) : '';
-  const n = (people || []).length;
+// Preview facts for a room: {name, host (first word of the first person's name), count}.
+// room_preview returns this shape directly; summarize() builds it from get_room's {room, people}.
+function summarize(room, people) {
+  const first = people && people[0] ? String(people[0].name || '').trim().split(/\s+/)[0] : '';
+  return { name: (room && room.name) || '', host: first, count: (people || []).length };
+}
+
+// Public preview text from {name, host, count}.
+function previewFrom(s) {
+  const roomName = String((s && s.name) || '').trim().slice(0, 80) || 'Meetup';
+  const first = String((s && s.host) || '').trim().split(/\s+/)[0].slice(0, 30);
+  const n = Number(s && s.count) || 0;
   const host = first ? first + ' wants to find a fair place to meet.' : 'Find a fair place to meet.';
   const who = n === 0 ? 'Nobody has joined yet' : n === 1 ? '1 friend is in' : n + ' friends are in';
   return {
     title: roomName + ' · OurStop',
     description: host + ' ' + who + ' — add where you\'re coming from. 20 seconds, no sign-up.',
   };
+}
+
+// Public preview text for a room. people: the room's people in join order.
+function previewText(room, people) {
+  return previewFrom(summarize(room, people));
 }
 
 // Sets one <meta property|name="key" content="..."> in html. Values are escaped here.
@@ -87,9 +99,9 @@ async function loadIndex(host) {
   return await res.text();
 }
 
-// The room's {room, people} from the same RPC the app uses, or null when there is no such room.
-async function loadRoom(code) {
-  const res = await timedFetch(SUPABASE_URL + '/rest/v1/rpc/get_room', {
+// POST to one of the public RPCs. Returns the fetch response (the caller checks the status).
+function postRpc(name, code) {
+  return timedFetch(SUPABASE_URL + '/rest/v1/rpc/' + name, {
     method: 'POST',
     headers: {
       apikey: SUPABASE_ANON_KEY,
@@ -98,9 +110,22 @@ async function loadRoom(code) {
     },
     body: JSON.stringify({ p_code: code }),
   }, ROOM_TIMEOUT_MS);
+}
+
+// The room's {name, host, count} for the preview, or null when there is no such room.
+// Uses room_preview (migration 005: no people details leave the database). Before 005 is
+// applied the RPC is missing (404), so fall back to get_room, which is what this did before.
+async function loadPreview(code) {
+  const res = await postRpc('room_preview', code);
+  if (res.status === 404) {
+    const legacy = await postRpc('get_room', code);
+    if (!legacy.ok) throw new Error('supabase ' + legacy.status);
+    const d = await legacy.json();
+    return d && d.room ? summarize(d.room, d.people) : null;
+  }
   if (!res.ok) throw new Error('supabase ' + res.status);
-  const d = await res.json();
-  return d && d.room ? d : null;
+  const s = await res.json();
+  return s && typeof s === 'object' ? s : null;
 }
 
 module.exports = async (req, res) => {
@@ -118,9 +143,9 @@ module.exports = async (req, res) => {
 
   if (code) {
     try {
-      const d = await loadRoom(code);
-      if (d) {
-        const p = previewText(d.room, d.people);
+      const s = await loadPreview(code);
+      if (s) {
+        const p = previewFrom(s);
         html = buildMeta(html, { title: p.title, description: p.description, url: 'https://' + host + '/r/' + code });
       }
     } catch (err) {
@@ -129,7 +154,7 @@ module.exports = async (req, res) => {
   }
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+  res.setHeader('Cache-Control', 'public, s-maxage=15, stale-while-revalidate=30');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.statusCode = 200;
   return res.send(withHead(html));
@@ -140,4 +165,4 @@ function unescape(s) {
   return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 }
 
-module.exports.helpers = { validCode, esc, unescape, previewText, setMeta, buildMeta, withHead };
+module.exports.helpers = { validCode, esc, unescape, summarize, previewFrom, previewText, setMeta, buildMeta, withHead };
