@@ -197,7 +197,7 @@
     return out.join('\r\n');
   }
   // An .ics file for a timed plan: a two-hour event with a reminder an hour before.
-  // opts: {code (room code, for the UID), stop (subway stop name), link (room URL), now (ms)}
+  // opts: {code (room code, for the UID), stop (subway stop name), link (cloud room URL, or null for a demo room), now (ms)}
   function icsFor(plan, opts) {
     if (!plan || !plan.at) return null;
     var start = Date.parse(plan.at);
@@ -215,7 +215,9 @@
       'SUMMARY:' + icsText(plan.name + ' · OurStop'),
     ];
     if (plan.address) lines.push('LOCATION:' + icsText(plan.address + ', New York, NY'));
-    lines.push('DESCRIPTION:' + icsText((opts.stop ? 'Meet near ' + opts.stop + '. ' : '') + 'Plan: ' + (opts.link || '')));
+    // Demo rooms pass no link (it would open nothing for anyone else): the description is just the stop.
+    var desc = (opts.stop ? 'Meet near ' + opts.stop + '.' : '') + (opts.link ? (opts.stop ? ' ' : '') + 'Plan: ' + opts.link : '');
+    if (desc) lines.push('DESCRIPTION:' + icsText(desc));
     lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(plan.name + ' in 1 hour'), 'TRIGGER:-PT1H',
       'END:VALARM', 'END:VEVENT', 'END:VCALENDAR');
     return lines.map(fold).join('\r\n') + '\r\n';

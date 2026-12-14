@@ -149,6 +149,10 @@
   function personIndex(id) { return peopleList().findIndex(function (p) { return p.id === id; }); }
   function personName(id) { var p = peopleList()[personIndex(id)]; return p ? p.name : 'Someone'; }
   function roomUrl(code) { return location.origin + location.pathname + '#/r/' + code; }
+  // The public link for a cloud room: the /r/CODE path, which chat apps unfurl with a preview.
+  // A demo room lives only in this browser, so it has no link to share.
+  function cloudLink(code) { return isDemo(code) ? null : location.origin + '/r/' + code; }
+  var ATTRIBUTION = 'Made with OurStop \u2014 the fair place to meet in NYC.';
 
   // Small per-browser memory. Every read and write is guarded: private mode can throw.
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -1883,7 +1887,7 @@
   // "Add to calendar": a .ics file made in the browser; the phone's calendar opens it.
   function downloadIcs() {
     var plan = currentPlan(), meet = S.data && S.data.room.meet;
-    var ics = Plan.icsFor(plan, { code: S.code, stop: meet && meet.name, link: location.origin + '/r/' + S.code, now: Date.now() });
+    var ics = Plan.icsFor(plan, { code: S.code, stop: meet && meet.name, link: cloudLink(S.code), now: Date.now() });
     if (!ics) return toast('Pick a day and time for the plan first.');
     var blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
     var url = URL.createObjectURL(blob), a = document.createElement('a');
@@ -1946,11 +1950,12 @@
     var plan = currentPlan();
     if (!plan) return;
     var w = planWhen();
-    var demo = isDemo(S.code);   // a demo room lives only in this browser: a link would open nothing elsewhere
+    var demo = isDemo(S.code);
     var rs = Plan.rsvpSummary(peopleList());
-    var text = Plan.shareText(plan, { lead: w.lead, time: w.time, timed: w.timed }, S.data.room.meet.name, demo ? null : roomUrl(S.code) + '/room',
+    var text = Plan.shareText(plan, { lead: w.lead, time: w.time, timed: w.timed }, S.data.room.meet.name, cloudLink(S.code),
       rs.k > 0 ? rs.text : null);
     if (demo) text += ' (demo room — start a real meetup to share a link)';
+    text += '\n' + ATTRIBUTION;
     if (navigator.share) {
       try { await navigator.share({ title: plan.name + ' · OurStop', text: text }); return; }
       catch (e) { if (e.name === 'AbortError') return; }
@@ -2949,7 +2954,9 @@
       lines.push(name(t.from) + ' → ' + name(t.to) + ': ' + Split.money(t.cents) + mark);
     });
     if (!r.transfers.length) lines.push('All square.');
-    lines.push(roomUrl(S.code));
+    var link = cloudLink(S.code);
+    if (link) lines.push(link);
+    lines.push(ATTRIBUTION);
     var text = lines.join('\n');
     navigator.clipboard.writeText(text).then(function () { toast('Summary copied'); })
       .catch(function () { prompt('Copy this:', text); });

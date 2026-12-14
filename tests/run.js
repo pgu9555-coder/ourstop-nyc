@@ -786,6 +786,16 @@ test('icsFor: one event with a known start, escaping, folding and an alarm', () 
   for (const l of lines) assert(Buffer.byteLength(l, 'utf8') <= 75, 'line too long: ' + l);
   const unfolded = long.replace(/\r\n /g, '');
   assert(unfolded.includes('DESCRIPTION:Meet near Ünïcödé stop name'), 'unfolding restores the text');
+  // A demo room has no link (it lives only in one browser): the description is just the stop.
+  const demo = Plan.icsFor(plan, { code: 'ABC234', stop: 'Union Sq - 14 St', link: null, now });
+  assert(demo.includes('DESCRIPTION:Meet near Union Sq - 14 St.\r\n'), 'demo: stop only');
+  assert(!demo.includes('Plan:') && !demo.includes('http'), 'demo: no room link anywhere');
+  const demoNoStop = Plan.icsFor(plan, { code: 'ABC234', stop: null, link: null, now });
+  assert(!demoNoStop.split('BEGIN:VALARM')[0].includes('DESCRIPTION:'), 'demo without a stop: no event description line');
+  assert(!demoNoStop.includes('http'));
+  // Cloud room with no stop known: just the link.
+  assert(Plan.icsFor(plan, { code: 'ABC234', link: 'https://x.example/r/ABC234', now })
+    .includes('DESCRIPTION:Plan: https://x.example/r/ABC234\r\n'));
   assert.strictEqual(Plan.icsFor({ name: 'No time' }, {}), null, 'no meeting time, no file');
   assert.strictEqual(Plan.icsFor({ name: 'Old', at: 'not a date' }, {}), null);
 });

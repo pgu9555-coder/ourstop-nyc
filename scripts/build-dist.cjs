@@ -29,7 +29,7 @@ function list(dir, keep) {
 const shell = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css']
   .concat(list('js', (n) => n.endsWith('.js')))
   .concat(list('vendor', (n) => /\.(js|css|png|svg)$/.test(n)))
-  .concat(list('img', (n) => n.startsWith('favicon') || n === 'icon.svg'))
+  .concat(list('img', (n) => n.startsWith('favicon') || n === 'icon.svg' || n === 'promo-thumb.jpg'))
   .concat(['data/subway.json', 'data/meta.json', 'data/chains.json', 'data/venues.json']);
 const swPath = path.join(out, 'sw.js');
 const v = version();

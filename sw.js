@@ -24,7 +24,7 @@ const SHELL = [
   'vendor/leaflet/images/layers-2x.png', 'vendor/leaflet/images/layers.png',
   'vendor/leaflet/images/marker-icon-2x.png', 'vendor/leaflet/images/marker-icon.png',
   'vendor/leaflet/images/marker-shadow.png',
-  'img/favicon-32.png', 'img/favicon.svg', 'img/icon.svg',
+  'img/favicon-32.png', 'img/favicon.svg', 'img/icon.svg', 'img/promo-thumb.jpg',
   'data/subway.json', 'data/meta.json', 'data/chains.json', 'data/venues.json',
 ];
 const SHELL_CACHE = 'pintu-shell-' + VERSION;
