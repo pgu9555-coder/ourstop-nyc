@@ -1036,13 +1036,15 @@ const indexStub = async (url) => {
 };
 const req = (code, host = 'pintu-nyc.vercel.app') => ({ query: { code }, headers: { host } });
 
-testAsync('api/r: room found -> 200 with room preview tags', async () => {
+testAsync('api/r: room found -> 200 with room preview tags (room_preview, no get_room)', async () => {
   let rpcBody = null;
+  const seen = [];
   await withFetch(async (url, opts) => {
-    if (String(url).includes('/rest/v1/rpc/get_room')) {
+    if (String(url).includes('/rest/v1/rpc/')) {
+      seen.push(String(url).split('/rpc/')[1]);
       rpcBody = JSON.parse(opts.body);
       assert(opts.headers.Authorization.startsWith('Bearer '), 'anon key sent as bearer');
-      return new Response(JSON.stringify({ room: { name: "Alex's meetup" }, people: [{ name: 'Alex' }, { name: 'Bo' }], votes: [] }), { status: 200 });
+      return new Response(JSON.stringify({ name: "Alex's meetup", host: 'Alex', count: 2 }), { status: 200 });
     }
     return indexStub(url);
   }, async () => {
@@ -1050,7 +1052,8 @@ testAsync('api/r: room found -> 200 with room preview tags', async () => {
     await roomApi(req('abcdef1234'), res);
     assert.strictEqual(res.statusCode, 200);
     assert.strictEqual(res.headers['content-type'], 'text/html; charset=utf-8');
-    assert.strictEqual(res.headers['cache-control'], 'public, s-maxage=60, stale-while-revalidate=300');
+    assert.strictEqual(res.headers['cache-control'], 'public, s-maxage=15, stale-while-revalidate=30');
+    assert.deepStrictEqual(seen, ['room_preview'], 'one RPC call: room_preview');
     assert.deepStrictEqual(rpcBody, { p_code: 'ABCDEF1234' });
     assert.strictEqual(metaOf(res.body, 'og:title'), "Alex's meetup · OurStop");
     assert(metaOf(res.body, 'og:description').includes('2 friends are in'));
@@ -1073,7 +1076,7 @@ testAsync('api/r: invalid code -> plain index, no room lookup', async () => {
 });
 testAsync('api/r: room fetch throws -> plain index', async () => {
   await withFetch(async (url) => {
-    if (String(url).includes('get_room')) throw new Error('network down');
+    if (String(url).includes('/rest/v1/rpc/')) throw new Error('network down');
     return indexStub(url);
   }, async () => {
     const res = fakeRes();
@@ -1081,6 +1084,48 @@ testAsync('api/r: room fetch throws -> plain index', async () => {
     assert.strictEqual(res.statusCode, 200);
     assert.strictEqual(metaOf(res.body, 'og:title'), 'OurStop — x');
   });
+});
+testAsync('api/r: room_preview not deployed (404) -> falls back to get_room', async () => {
+  const seen = [];
+  await withFetch(async (url, opts) => {
+    if (String(url).includes('/rest/v1/rpc/')) {
+      const name = String(url).split('/rpc/')[1];
+      seen.push(name + ' ' + JSON.parse(opts.body).p_code);
+      if (name === 'room_preview') return new Response('{"code":"PGRST202"}', { status: 404 });
+      return new Response(JSON.stringify({ room: { name: 'Old path' }, people: [{ name: 'Cy Ng' }], votes: [] }), { status: 200 });
+    }
+    return indexStub(url);
+  }, async () => {
+    const res = fakeRes();
+    await roomApi(req('abcdef1234'), res);
+    assert.strictEqual(res.statusCode, 200);
+    assert.deepStrictEqual(seen, ['room_preview ABCDEF1234', 'get_room ABCDEF1234']);
+    assert.strictEqual(metaOf(res.body, 'og:title'), 'Old path · OurStop');
+    assert(metaOf(res.body, 'og:description').includes('Cy wants to find a fair place to meet.'));
+    assert(metaOf(res.body, 'og:description').includes('1 friend is in'));
+  });
+});
+testAsync('api/r: room_preview returns null (no such room) -> plain index, no get_room', async () => {
+  const seen = [];
+  await withFetch(async (url) => {
+    if (String(url).includes('/rest/v1/rpc/')) {
+      seen.push(String(url).split('/rpc/')[1]);
+      return new Response('null', { status: 200 });
+    }
+    return indexStub(url);
+  }, async () => {
+    const res = fakeRes();
+    await roomApi(req('ABCDEF1234'), res);
+    assert.deepStrictEqual(seen, ['room_preview']);
+    assert.strictEqual(metaOf(res.body, 'og:title'), 'OurStop — x');
+  });
+});
+test('summarize + previewFrom: the room_preview shape gives the same text as the full room', () => {
+  const people = [{ name: '  Alex  Kim ' }, { name: 'Bo' }];
+  const full = H.previewText({ name: 'Dinner' }, people);
+  const fromRpc = H.previewFrom({ name: 'Dinner', host: H.summarize({ name: 'Dinner' }, people).host, count: 2 });
+  assert.deepStrictEqual(fromRpc, full);
+  assert.deepStrictEqual(H.summarize({ name: 'Dinner' }, people), { name: 'Dinner', host: 'Alex', count: 2 });
 });
 testAsync('api/r: index unreachable -> 302 to the hash route', async () => {
   await withFetch(async () => { throw new Error('down'); }, async () => {
