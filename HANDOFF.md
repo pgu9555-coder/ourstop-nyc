@@ -1,5 +1,6 @@
 # OurStop（原 Pintu NYC）交接说明（给接手的 Claude）
 
+> 2026-12-14: council 复评（设计 7.5、增长 6.0、质量 7.3）后修完 10 个小问题；migration_005 已上正式库（写操作按 IP 限流：vote/unvote 300/分、update_room/update_person/ledger 60、remove_person 30；room_preview 供 /r/ 预览用；purge_idle_rooms 由每日 keepalive 调用）。新增 .github/workflows/live-check.yml：每天在正式环境跑建房→加人→记账→预览→删房，失败自动开 issue。上线迁移后记得 `notify pgrst, 'reload schema'`。截至今天数据库里基本都是测试房间，尚无真实用户数据。
 > 2026-12-13: 大改版上线（council 评审后 5 批，Opus 指挥 Haiku 实现）：手机首页静态缩略图+点开全屏视频；提示条移到顶部；44px 点击区；邀请页重做；/r/CODE 房间链接（api/r.js 按房间生成预览，CSP 有 base-uri 'none'，所以改写为根相对路径，不能用 <base>）；滑卡 v2（整卡照片+Filters 面板）；锁定计划选日期时间+.ics；计划票据页+RSVP；公平站 v2（可滑卡片、公平线、Least total）；账本 v2（余额优先）；起点页地图优先；Trips「Meet again」；房间设置（组织者口令 pintu_admin_<CODE>、#/r/CODE/settings?admin=、删除房间）。
 > 数据库 migration_004 已上正式库（2026-12-13）：按 IP 限流（cf-connecting-ip）、create_room 三参数+delete_room、90 天闲置清理（在 create_room 时执行）、meet_people.rsvp、ledger_add/update/remove 原子记账。上线后需要 `notify pgrst, 'reload schema'`，否则 get_room 会被当作只读而报错。备份在会话 scratchpad，未入库。
 > 未做：MTA 停运提醒（沙盒连不上 MTA）、公开统计页和订位/推荐位（等用户决定）。已知小问题：公平线上时间相近的头像会重叠；Backup & restore 不带 lastPlan/people。
