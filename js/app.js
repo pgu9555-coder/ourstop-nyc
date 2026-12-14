@@ -254,6 +254,7 @@
     return { name: 'home' };
   }
 
+  var lastRouteKey = null;
   function route() {
     // Organizer link (#/r/CODE/settings?admin=TOKEN): keep the token for this room, then drop the
     // query at once so it is not left in history or in a screenshot.
@@ -263,6 +264,10 @@
       if (adminCode && split.admin) lsSet(adminKey(adminCode), split.admin);
       try { history.replaceState(null, '', location.pathname + location.search + split.hash); } catch (e) { /* no history API */ }
     }
+    // A different screen starts at the top. Same-route redraws (votes, realtime) come through
+    // render() and never reach this line, and the wake retry keeps its scroll too.
+    var routeKey = split.hash.split('?')[0];
+    if (routeKey !== lastRouteKey) { lastRouteKey = routeKey; window.scrollTo(0, 0); }
     var r = parseRoute(location.hash);
     S.route = r.name;
     if (!r.code) leaveRoom();
@@ -825,7 +830,8 @@
     if (S.code !== code) { leaveRoom(); S.code = code; S.ledgerTab = null; }
     S.route = r.name;
     if (!S.data) {
-      show('<main class="screen"><div class="boot">Opening ' + esc(code) + '…</div></main>');
+      if (r.name === 'spots' || r.name === 'food') show(skeletonScreen(r.name));
+      else show('<main class="screen"><div class="boot">Opening ' + esc(code) + '…</div></main>');
       var loadErr = null;
       try { S.data = await storeFor(code).load(code); } catch (err) { loadErr = err; console.error(err); }
       if (S.code !== code) return;   // the user has moved on
@@ -1515,6 +1521,13 @@
   function reducedMotion() {
     return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
+  // Tiny vibration cues: a light tick for a vote, a short pattern for a match or a locked plan.
+  // No-op without the Vibration API, and when the person asked for less motion.
+  var HAPTIC = { light: 10, success: [15, 40, 25] };
+  function haptic(kind) {
+    if (!HAPTIC[kind] || reducedMotion() || typeof navigator.vibrate !== 'function') return;
+    try { navigator.vibrate(HAPTIC[kind]); } catch (e) { /* blocked by the browser */ }
+  }
   function spotKey() { var meet = S.data.room.meet; return meet.station + ':' + S.venueKind + ':' + S.venueRadius; }
   function voteTally() {
     var tally = {};
@@ -1710,7 +1723,11 @@
     var rows = peopleList().map(function (p, i) {
       var k = trips ? trips.ids.indexOf(p.id) : -1;
       var rs = rsvpOf(p);
-      return '<li class="plan-row' + (rs === 'out' ? ' is-out' : '') + '">' + avatar(p, i, 'xs') + '<span class="nm">' + esc(p.name) + (p.id === S.me ? '<span class="tag-you">You</span>' : '') + '</span>' +
+      // Your own row shows your name once, with the "You" tag. With no name set the person is
+      // called "You" already, so the tag alone stands in for it.
+      var mine = p.id === S.me, named = !mine || (p.name || '').trim() !== 'You';
+      var nm = (named ? esc(p.name) : '') + (mine ? '<span class="tag-you">You</span>' : '');
+      return '<li class="plan-row' + (rs === 'out' ? ' is-out' : '') + '">' + avatar(p, i, 'xs') + '<span class="nm">' + nm + '</span>' +
         (rs ? rsvpTagHTML(rs) : '') +
         (k >= 0
           ? '<span class="via">' + legsHTML(trips.paths[k]) + '</span><span class="mins num">' + mins(trips.times[k]) + ' min</span>'
@@ -1922,6 +1939,7 @@
     S.planSeen[code] = planStamp(next.plan);
     S.data.room.meet = next;   // optimistic
     S.celebrate = null; S.planPeek = false;
+    haptic('success');
     render();
     var h = $('#planTitle');
     if (h) h.focus();
@@ -2065,6 +2083,29 @@
       (g && g.uri ? '<span class="photo-credit">' + (g.author ? esc(g.author) + ' · ' : '') + 'Google Maps</span>' : '');
   }
 
+  // The art for a card peeking out behind the top one: the same picture, with the text,
+  // the Google Maps lookup and the photo credit left out.
+  function peekArtHTML(v) {
+    return venueArtOpen(v)
+      .replace(/ data-gphoto="[^"]*"/, '')
+      .replace(/<span class="art-word"[^>]*>[^<]*<\/span>/, '')
+      .replace(/<span class="photo-credit">[^<]*<\/span>/, '') + '</div>';
+  }
+
+  // Loading placeholders: grey shimmer blocks in place of the screen's content. The label is
+  // read out to screen readers only.
+  function skeletonHTML(kind, label) {
+    var body = kind === 'spots'
+      ? '<div class="skel skel-map"></div><div class="skel skel-card"></div><div class="skel skel-line"></div>'
+      : '<div class="skel skel-card"></div><div class="skel skel-line"></div><div class="skel skel-line short"></div>';
+    return '<div class="skel-wrap" role="status" aria-busy="true"><span class="skel-sr">' + esc(label) + '</span>' + body + '</div>';
+  }
+  function skeletonScreen(route) {
+    var head = topbar(route === 'spots' ? 'Meetup spots' : 'Pick a spot', roomHeaderBack(route === 'food' ? '/spots' : ''), roomHeaderRight());
+    return '<main class="screen">' + head + '<div class="content">' +
+      skeletonHTML(route === 'spots' ? 'spots' : 'deck', route === 'spots' ? 'Loading spots…' : 'Loading places…') + '</div></main>';
+  }
+
   // Cards without their own photo ask our server (/api/photo, Google Places)
   // for one, only when the card is on top. Each photo costs a little, so each
   // place is asked once per visit and a visit asks at most 60 times.
@@ -2200,6 +2241,7 @@
     if (!S.me || !S.code || !S.data || !S.data.room.meet) return;
     var venue = (S.venues[spotKey()] || []).find(function (x) { return x.id === venueId; });
     if (!venue) return;
+    haptic('light');
     S.pickId = null;
     undoStack.push({ code: S.code, me: S.me, venueId: venue.id, vote: vote, name: venue.name });
     if (undoStack.length > 100) undoStack.shift();
@@ -2302,7 +2344,7 @@
     if (S.venueError) {
       body = '<div class="error">' + esc(S.venueError) + '</div><button class="btn btn-outline btn-block" type="button" data-act="retry">Try again</button>';
     } else if (!list) {
-      body = '<div class="empty">Finding places near ' + esc(meet.name) + '…</div>';
+      body = skeletonHTML('deck', 'Finding places near ' + meet.name + '…');
     } else if (!S.me) {
       body = '<div class="panel"><div class="empty">Join the meetup to vote on places.</div><a class="btn btn-outline btn-block" href="#/r/' + esc(S.code) + '">Join the meetup</a></div>';
     } else {
@@ -2346,7 +2388,9 @@
         var links = '<a href="' + esc(Places.googleMapsLink(v)) + '" target="_blank" rel="noopener">Map</a>' +
           (v.src === 'nyc' ? venueSiteLinks(v)
             : (reserve ? bookingLinksHTML(v, t) : (safeUrl(v.website) ? '<a href="' + esc(safeUrl(v.website)) + '" target="_blank" rel="noopener">Website</a>' : '')));
-        body = '<div class="deck"><div class="stack-wrap"><div class="stack-back b2"></div><div class="stack-back b1"></div>' + card + '</div>' +
+        // The card behind the top one shows the NEXT place's picture (no text, no photo lookup).
+        var peek = queue[1] ? '<div class="stack-back b1 peek" aria-hidden="true">' + peekArtHTML(queue[1]) + '</div>' : '<div class="stack-back b1"></div>';
+        body = '<div class="deck"><div class="stack-wrap"><div class="stack-back b2"></div>' + peek + card + '</div>' +
           '<div class="venue-links">' + links + '</div>' +
           '<div class="round-controls">' + undoButtonHTML('round-btn undo') +
             '<button class="round-btn skip" type="button" data-act="vote" data-v="' + esc(v.id) + '" data-vote="-1" aria-label="Pass on ' + esc(v.name) + '">' + icon('x') + '</button>' +
@@ -2392,6 +2436,7 @@
     }
     if (!keepFocus && S.filtersOpen) keepFocus = '.filter-sheet .sheet-x';
     var wasOpen = !!$app.querySelector('.match-overlay');
+    if (celebrate && !wasOpen) haptic('success');
     var sheet = S.filtersOpen ? filterSheetHTML(list, filter) : '';
     var peekBack = S.planPeek && plan ? '<button class="plan-back" type="button" data-act="plan-back">Back to the plan</button>' : '';
     show('<main class="screen">' + head + '<div class="content">' + peekBack + planCardHTML() + voteProgressHTML(list) + filters + body +
